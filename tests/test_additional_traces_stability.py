@@ -32,7 +32,7 @@ from src.teacher_evidence import build_teacher_evidence
 from src.xapi_report import COMPLETED, INIT, load_xapi_jsonl, prepare_events
 from src.config import DEFAULT_CONFIG
 
-from .conftest import events_df, level_event, t
+from .conftest import events_df, level_event, requires_private_traces, t
 
 SOLUTION_A = '<xml><variables/><block type="start_start" id="s1"/></xml>'
 SOLUTION_B = (
@@ -47,6 +47,7 @@ SOLUTION_B = (
 # actualizar el número sin más.
 
 
+@requires_private_traces
 def test_original_eight_students_reconstruction_stability():
     df = prepare_events(load_xapi_jsonl(DEFAULT_CONFIG.input_path))
     recon = reconstruct_attempt_solutions(df)
@@ -58,6 +59,7 @@ def test_original_eight_students_reconstruction_stability():
     assert counts.get("multiple_completed", 0) == 24
 
 
+@requires_private_traces
 def test_original_eight_students_retries_and_transitions_stability():
     df = prepare_events(load_xapi_jsonl(DEFAULT_CONFIG.input_path))
 
@@ -68,6 +70,7 @@ def test_original_eight_students_retries_and_transitions_stability():
     assert len(transitions) == 208
 
 
+@requires_private_traces
 def test_original_eight_students_evidence_stability():
     df = prepare_events(load_xapi_jsonl(DEFAULT_CONFIG.input_path))
     evidence = build_teacher_evidence(df)

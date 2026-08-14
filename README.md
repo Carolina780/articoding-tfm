@@ -449,6 +449,23 @@ Cobertura opcional:
 pytest --cov=src -q
 ```
 
+### Resultado de los tests en este repositorio publico
+
+Durante el desarrollo, con las trazas reales disponibles en local, la suite
+completa alcanzo 943 passed / 0 failed. Ese numero corresponde a una
+ejecucion interna, con datos que no se distribuyen aqui, y no es reproducible
+tal cual con este repositorio.
+
+Este repositorio publico no distribuye `data/raw/traces.json` por privacidad
+(ver seccion "Datos"). Los tests que necesitan explicitamente ese archivo
+(la muestra original de 8 alumnos y las vistas de Streamlit que generan un
+informe con los datos por defecto) se omiten automaticamente
+(`SKIPPED`, motivo `requires private Articoding trace dataset, not
+distributed in the public repository`) cuando el fichero no esta presente,
+en vez de fallar. El resto de la suite (independiente de esos datos) se
+ejecuta y pasa con normalidad. Si aportas tu propio `data/raw/traces.json`,
+esos tests vuelven a ejecutarse.
+
 ## Ejecucion
 
 Abrir Jupyter Lab:

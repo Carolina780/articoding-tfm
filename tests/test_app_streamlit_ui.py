@@ -38,6 +38,7 @@ from src.group_teacher_evidence import (
     MAX_GROUP_PATTERNS,
     MAX_LEVELS_TO_REVIEW as MAX_GROUP_LEVELS_TO_REVIEW,
 )
+from .conftest import requires_private_traces, skip_if_no_private_traces
 
 APP_PATH = str((__import__("pathlib").Path(__file__).resolve().parent.parent / "app.py"))
 
@@ -80,6 +81,7 @@ def at_global() -> AppTest:
 
     por todos los tests de solo lectura sobre la vista global, para no repetir
     el pipeline completo (8 alumnos) en cada test."""
+    skip_if_no_private_traces()
     at = _fresh_app()
     _button(at, "Generar informe global").click().run()
     assert not at.exception
@@ -90,6 +92,7 @@ def at_global() -> AppTest:
 @pytest.fixture(scope="module")
 def at_individual() -> AppTest:
     """App con un informe individual ya generado para STUDENT_WITH_EVIDENCE."""
+    skip_if_no_private_traces()
     at = _fresh_app()
     at.text_input[0].set_value(STUDENT_WITH_EVIDENCE).run()
     _button(at, "Generar informe individual").click().run()
@@ -189,6 +192,7 @@ def test_app_without_data_shows_info_and_no_report():
 # --- 2. Carga correcta de datos ------------------------------------------
 
 
+@requires_private_traces
 def test_app_loads_default_data_without_errors():
     at = _fresh_app()
     use_default = [c for c in at.sidebar.checkbox if "archivo del proyecto" in c.label][0]
@@ -336,6 +340,7 @@ def test_no_learning_profile_wording_anywhere(at_global, at_individual):
 # --- 11. Cambio de sliders sin bloquear el botón global -------------------
 
 
+@requires_private_traces
 def test_moving_sliders_after_generation_never_disables_the_button():
     at = _fresh_app()
     at.sidebar.radio[0].set_value("Personalizar pesos docentes").run()
@@ -351,6 +356,7 @@ def test_moving_sliders_after_generation_never_disables_the_button():
 # --- 12. Botón deshabilitado durante una generación real -------------------
 
 
+@requires_private_traces
 def test_button_is_disabled_while_generation_actually_runs():
     observed = {}
 
@@ -376,6 +382,7 @@ def test_button_is_disabled_while_generation_actually_runs():
 # --- 13. Flag limpiado después de éxito -----------------------------------
 
 
+@requires_private_traces
 def test_flag_cleared_after_successful_generation():
     at = _fresh_app()
     _button(at, "Generar informe global").click().run()
@@ -386,6 +393,7 @@ def test_flag_cleared_after_successful_generation():
 # --- 14. Flag limpiado después de excepción -------------------------------
 
 
+@requires_private_traces
 def test_flag_cleared_after_exception_and_error_message_shown():
     at = _fresh_app()
     with patch.object(xapi_report, "load_xapi_jsonl", side_effect=RuntimeError("fallo simulado")):
@@ -404,6 +412,7 @@ def test_flag_cleared_after_exception_and_error_message_shown():
 # --- 15. Imposibilidad de generación simultánea ---------------------------
 
 
+@requires_private_traces
 def test_generation_is_not_re_entered_while_flag_is_true():
     at = _fresh_app()
     at.session_state["en_curso"] = {"global": True, "individual": False, "todos": False}

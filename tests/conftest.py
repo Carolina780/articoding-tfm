@@ -32,8 +32,29 @@ from src.xapi_report import (  # noqa: E402
     LEVEL_TYPE,
     SERIOUS_GAME,
 )
+from src.config import DEFAULT_CONFIG  # noqa: E402
 
 BASE_TIME = datetime(2026, 1, 1, 9, 0, 0, tzinfo=timezone.utc)
+
+# Marca compartida para los tests que solo pueden ejecutarse con
+# data/raw/traces.json (trazas reales, no distribuidas en el repositorio
+# publico por privacidad). No se distribuye ningun dato de ejemplo que la
+# sustituya: quien aporte su propio traces.json vuelve a activar estos tests.
+_PRIVATE_TRACES_SKIP_REASON = "requires private Articoding trace dataset, not distributed in the public repository"
+
+requires_private_traces = pytest.mark.skipif(
+    not DEFAULT_CONFIG.input_path.exists(),
+    reason=_PRIVATE_TRACES_SKIP_REASON,
+)
+
+
+def skip_if_no_private_traces() -> None:
+    """Para usar dentro de fixtures: `pytest.mark.skipif` no se propaga a los
+
+    tests que dependen de una fixture, así que las fixtures que solo
+    funcionan con data/raw/traces.json deben llamar a esto al principio."""
+    if not DEFAULT_CONFIG.input_path.exists():
+        pytest.skip(_PRIVATE_TRACES_SKIP_REASON)
 
 
 def t(minutes: float) -> datetime:
