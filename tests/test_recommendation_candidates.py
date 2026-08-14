@@ -89,7 +89,7 @@ def test_looks_like_infinitive_still_rejects_imperative_forms():
 
 
 def test_classify_comparison_1_61_vs_1_65_is_similar_not_high_repetition():
-    """El caso real de fjun: 1,61 intentos frente a una referencia de 1,65
+    """El caso real de alu_a: 1,61 intentos frente a una referencia de 1,65
 
     debe clasificarse "similar a la referencia", nunca como alta repetición.
     """
@@ -175,7 +175,7 @@ def test_pending_level_candidate_takes_priority_over_block_quality_candidate():
 
 def test_pending_level_with_single_attempt_forbids_inferring_causes():
     metrics = {
-        "student_id": "mxkp",
+        "student_id": "alu_b",
         "niveles_pendientes_detalle": [{"level_name": "types_6", "bloque": "Tipos de datos", "num_intentos": 1}],
         "niveles_a_revisar": [],
     }
@@ -206,9 +206,9 @@ def test_semantic_violation_rejects_ungrounded_similarity_phrase():
 
 
 def test_semantic_violation_rejects_whole_block_intervention_from_level_only_candidate():
-    candidate = _make_candidate(entidad="types_6", bloque="Tipos de datos", alumno="mxkp")
+    candidate = _make_candidate(entidad="types_6", bloque="Tipos de datos", alumno="alu_b")
     metrics = {"recommendation_candidates": [candidate], "niveles_superados": 5}
-    texto = "1. Reforzar todo el bloque Tipos de datos con el alumno mxkp para asegurar el aprendizaje."
+    texto = "1. Reforzar todo el bloque Tipos de datos con el alumno alu_b para asegurar el aprendizaje."
     incidencias = find_semantic_structure_violations(texto, metrics)
     assert any(i["motivo"] == "intervencion_bloque_no_evidenciada" for i in incidencias)
 
@@ -506,7 +506,7 @@ def test_select_individual_recommendation_candidates_adapts_to_arbitrary_new_stu
 
 
 def test_candidate_selection_and_rendering_source_has_no_hardcoded_student_ids():
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h")
     sources = [
         inspect.getsource(select_global_recommendation_candidates),
         inspect.getsource(select_individual_recommendation_candidates),
@@ -709,7 +709,7 @@ def test_global_pending_level_candidate_evidence_uses_correct_singular_for_one_a
 
 
 def test_tiebreak_source_has_no_hardcoded_student_or_level_ids():
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu", "types_6")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h", "types_6")
     combined = inspect.getsource(select_global_recommendation_candidates).lower()
     for token in forbidden_tokens:
         assert token not in combined, f"identificador real hardcodeado: {token}"
@@ -899,14 +899,14 @@ def test_fallback_sentence_avoids_flagged_awkward_constructions():
         entidad="types_6",
         alcance="nivel",
         bloque="Tipos de datos",
-        alumno="mxkp",
+        alumno="alu_b",
         acciones=("revisar el intento registrado y pedir al alumno que explique el procedimiento seguido",),
         finalidad="comprobar hasta qué paso puede avanzar sin ayuda",
     )
     alumno_candidate = alumno_candidate._replace(estado="intentado y no superado")
     sentence_alumno = _render_candidate_fallback_sentence(alumno_candidate)
-    assert "en el nivel types_6 del alumno mxkp" not in sentence_alumno
-    assert "mxkp" in sentence_alumno
+    assert "en el nivel types_6 del alumno alu_b" not in sentence_alumno
+    assert "alu_b" in sentence_alumno
     assert "types_6" in sentence_alumno
 
 
@@ -946,7 +946,7 @@ def test_correspondence_validator_adapts_to_arbitrary_new_candidate_ids():
 
 
 def test_block_attribution_and_correspondence_source_has_no_hardcoded_ids():
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h")
     combined = "\n".join(
         [
             inspect.getsource(find_semantic_structure_violations),
@@ -1150,10 +1150,10 @@ def test_global_fallback_and_llm_draft_path_are_unaffected_by_family_selection()
     mismo texto que antes de esta corrección, incluso para un candidato con
     forma "consolidación" (aunque el informe global nunca produce uno).
     """
-    candidate = _make_consolidacion_candidate("conditionals_9", "fjun", 7)
+    candidate = _make_consolidacion_candidate("conditionals_9", "alu_a", 7)
     sentence = _render_candidate_fallback_sentence(candidate)
     assert sentence == (
-        "Revisar con fjun el nivel conditionals_9, superado tras 7 intentos, "
+        "Revisar con alu_a el nivel conditionals_9, superado tras 7 intentos, "
         "y comparar el primer intento con la solución final para comprobar qué cambio permitió alcanzar la solución."
     )
     for familia in _INDIVIDUAL_FALLBACK_ACTION_FAMILIES[1:]:

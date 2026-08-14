@@ -911,10 +911,10 @@ def test_regression_deletion_in_the_middle_alongside_a_real_change():
     assert diff["field_changes"][0]["after"] == "adios"
 
 
-# --- 10. Caso mínimo equivalente a fjun/tutorials_3 ---
+# --- 10. Caso mínimo equivalente a alu_a/tutorials_3 ---
 
 
-def test_regression_minimal_case_equivalent_to_fjun_tutorials_3():
+def test_regression_minimal_case_equivalent_to_alu_a_tutorials_3():
     """Un único cambio real (en el segundo de dos bloques encadenados) debe
 
     producir una única entrada en `field_changes` — no dos, como ocurría
@@ -942,11 +942,11 @@ def test_regression_minimal_case_equivalent_to_fjun_tutorials_3():
     assert diff["structure_change_category"] == "content_only_change"
 
 
-# --- 11. Caso equivalente a bzpw/variables_2: 3 math_number, 1 cambia ---
+# --- 11. Caso equivalente a alu_d/variables_2: 3 math_number, 1 cambia ---
 
 
 def test_regression_three_math_number_blocks_only_one_changes():
-    """Réplica mínima del caso real `bzpw/variables_2`: varios bloques
+    """Réplica mínima del caso real `alu_d/variables_2`: varios bloques
 
     `math_number` en distintas posiciones (no ambiguas: cada uno dentro de
     su propio hueco `value`), de los que solo uno cambia. No deben

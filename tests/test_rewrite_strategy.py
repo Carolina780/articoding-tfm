@@ -84,7 +84,7 @@ def test_unit_count_facts_returns_none_when_evidence_has_no_leading_number():
 
 def test_unit_count_facts_detects_unit_count_dynamically():
     candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         evidencia="1 intento registrado",
     )
     result = _unit_count_facts(candidate)
@@ -123,7 +123,7 @@ def test_unit_count_facts_no_hardcoded_dataset_identifiers():
     import inspect
 
     source = inspect.getsource(_unit_count_facts).lower()
-    for token in ("mxkp", "fjun", "types_6", "conditionals_9"):
+    for token in ("alu_b", "alu_a", "types_6", "conditionals_9"):
         assert token not in source
 
 
@@ -145,7 +145,7 @@ def test_rewrite_prompt_includes_draft_and_entity_and_facts():
 
 def test_rewrite_prompt_includes_unit_count_fragment_only_when_applicable():
     unit_candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         evidencia="1 intento registrado",
     )
     draft = _render_candidate_fallback_sentence(unit_candidate)
@@ -234,10 +234,10 @@ def test_find_rewrite_violations_rejects_meta_description_phrases():
 
 
 def test_find_rewrite_violations_rejects_quotes_around_identifiers():
-    candidate = _make_candidate(alumno="mxkp", entidad="types_6", evidencia="1 intento registrado", valor_numerico=1.0)
+    candidate = _make_candidate(alumno="alu_b", entidad="types_6", evidencia="1 intento registrado", valor_numerico=1.0)
     draft = _render_candidate_fallback_sentence(candidate)
     texto = (
-        'Revisar el intento registrado del alumno "mxkp" en el nivel types_6, con un intento '
+        'Revisar el intento registrado del alumno "alu_b" en el nivel types_6, con un intento '
         "registrado, con el fin de observar hasta qué paso puede avanzar sin ayuda."
     )
     infracciones = find_rewrite_violations(texto, candidate, draft)
@@ -258,12 +258,12 @@ def test_find_rewrite_violations_rejects_omitted_figures_from_the_draft():
 
 def test_find_rewrite_violations_accepts_digit_form_for_unit_count():
     candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         evidencia="1 intento registrado", finalidad="observar hasta qué paso puede avanzar sin ayuda",
     )
     draft = _render_candidate_fallback_sentence(candidate)
     texto = (
-        "Revisar con mxkp el nivel types_6, dado que se ha registrado 1 intento registrado, con "
+        "Revisar con alu_b el nivel types_6, dado que se ha registrado 1 intento registrado, con "
         "el fin de observar hasta qué paso puede avanzar sin ayuda."
     )
     infracciones = find_rewrite_violations(texto, candidate, draft)
@@ -272,12 +272,12 @@ def test_find_rewrite_violations_accepts_digit_form_for_unit_count():
 
 def test_find_rewrite_violations_accepts_word_form_for_unit_count():
     candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         evidencia="1 intento registrado", finalidad="observar hasta qué paso puede avanzar sin ayuda",
     )
     draft = _render_candidate_fallback_sentence(candidate)
     texto = (
-        "Revisar con mxkp el nivel types_6, dado que ha realizado un intento registrado, con el "
+        "Revisar con alu_b el nivel types_6, dado que ha realizado un intento registrado, con el "
         "fin de observar hasta qué paso puede avanzar sin ayuda."
     )
     infracciones = find_rewrite_violations(texto, candidate, draft)
@@ -290,12 +290,12 @@ def test_find_rewrite_violations_rejects_implicit_unit_count():
     tal como confirmó la evaluación con qwen2.5:32b-instruct.
     """
     candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         evidencia="1 intento registrado", finalidad="observar hasta qué paso puede avanzar sin ayuda",
     )
     draft = _render_candidate_fallback_sentence(candidate)
     texto = (
-        "Revisar el progreso del alumno mxkp en el nivel types_6, teniendo en cuenta que ha "
+        "Revisar el progreso del alumno alu_b en el nivel types_6, teniendo en cuenta que ha "
         "realizado el intento registrado, con el objetivo de observar hasta qué punto puede "
         "avanzar sin ayuda."
     )
@@ -308,7 +308,7 @@ def test_find_rewrite_violations_still_checks_entity_block_and_student_from_prod
 
     comprobaciones ya existentes (entidad, bloque/nivel, alumno) siguen activas.
     """
-    candidate = _make_candidate(alumno="fjun", entidad="conditionals_9", estado="superado", valor_numerico=7.0,
+    candidate = _make_candidate(alumno="alu_a", entidad="conditionals_9", estado="superado", valor_numerico=7.0,
                                  evidencia="7 intentos hasta superarlo", referencia="")
     draft = _render_candidate_fallback_sentence(candidate)
     texto_sin_alumno = (
@@ -700,7 +700,7 @@ def test_rewrite_prompt_compound_action_reinforcement_is_dynamic_not_hardcoded()
 def test_no_hardcoded_dataset_identifiers_in_rewrite_strategy_code():
     import inspect
 
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu", "synalu031", "variables_10")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h", "alu_legacy01", "variables_10")
     combined = "\n".join(
         [
             inspect.getsource(build_prompt_recomendacion_reescritura),

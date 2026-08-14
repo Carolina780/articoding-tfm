@@ -6076,7 +6076,7 @@ _UNGROUNDED_SIMILARITY_PHRASES = (
 
 # Proponer una intervención sobre "todo el bloque" cuando el candidato
 # seleccionado tiene alcance de nivel, no de bloque (P6, problema confirmado
-# #5: mxkp solo tenía un nivel prioritario, types_6, no todo el bloque Tipos
+# #5: alu_b solo tenía un nivel prioritario, types_6, no todo el bloque Tipos
 # de datos).
 _WHOLE_BLOCK_INTERVENTION_PATTERN = re.compile(r"todo\s+el\s+bloque", re.IGNORECASE)
 

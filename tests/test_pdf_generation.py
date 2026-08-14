@@ -415,7 +415,7 @@ def test_add_table_wraps_long_cell_text_instead_of_overflowing():
         "menor fluidez al primer intento; 1 nivel intentado sin superar"
     )
     df = pd.DataFrame(
-        [{"Alumno": "mxkp", "Prioridad": "Priorizar revisión", "Motivos principales": long_motivo}]
+        [{"Alumno": "alu_b", "Prioridad": "Priorizar revisión", "Motivos principales": long_motivo}]
     )
     flow = _PdfFlow("Informe global de clase", None)
     flow._start_page()

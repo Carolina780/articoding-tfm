@@ -70,7 +70,7 @@ def test_global_pdf_filename_matches_expected_format():
 
 
 def test_individual_pdf_filename_matches_expected_format():
-    assert app.individual_pdf_filename("mxkp", date(2026, 4, 22)) == "informe_individual_mxkp_220426.pdf"
+    assert app.individual_pdf_filename("alu_b", date(2026, 4, 22)) == "informe_individual_alu_b_220426.pdf"
 
 
 def test_individual_pdf_filename_sanitizes_identifier():

@@ -295,12 +295,12 @@ def test_recommendation_instructions_are_short_not_a_long_list_of_specific_rules
 
 
 def test_evidence_and_fallback_source_has_no_hardcoded_student_ids_or_dataset_figures():
-    """Ningún identificador de alumno real ni cifra del dataset actual (mxkp, fjun,
+    """Ningún identificador de alumno real ni cifra del dataset actual (alu_b, alu_a,
 
     56, 8 alumnos...) puede estar escrito en el código de producción: todo
     debe salir de `metrics` en tiempo de ejecución.
     """
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h")
     sources = [
         inspect.getsource(build_qualitative_evidence_clase),
         inspect.getsource(build_qualitative_evidence_alumno),

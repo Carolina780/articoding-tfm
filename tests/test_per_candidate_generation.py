@@ -175,9 +175,9 @@ def test_valid_recommendation_is_kept_verbatim():
 
 
 def test_exact_case_sensitive_identifier_is_required():
-    candidate = _make_candidate(entidad="basic_operators_1", alumno="fjun")
-    texto_correcto = "Revisar con fjun el nivel basic_operators_1 para comprobar su avance registrado."
-    texto_incorrecto = "Revisar con fjun el nivel Basic_Operators_1 para comprobar su avance registrado."
+    candidate = _make_candidate(entidad="basic_operators_1", alumno="alu_a")
+    texto_correcto = "Revisar con alu_a el nivel basic_operators_1 para comprobar su avance registrado."
+    texto_incorrecto = "Revisar con alu_a el nivel Basic_Operators_1 para comprobar su avance registrado."
     assert find_individual_recommendation_violations(texto_correcto, candidate) == [] or not any(
         i["motivo"] == "identificador_no_literal"
         for i in find_individual_recommendation_violations(texto_correcto, candidate)
@@ -188,9 +188,9 @@ def test_exact_case_sensitive_identifier_is_required():
     )
 
 
-def test_rejects_fjun_capitalized_when_entity_is_lowercase_fjun():
-    candidate = _make_candidate(entidad="conditionals_9", alumno="fjun", estado="superado", clasificacion="consolidación")
-    texto = "Revisar con Fjun el nivel conditionals_9, superado tras 2 intentos, comparando el primer intento con la solución final para comprobar qué cambio permitió alcanzar la solución."
+def test_rejects_alu_a_capitalized_when_entity_is_lowercase_alu_a():
+    candidate = _make_candidate(entidad="conditionals_9", alumno="alu_a", estado="superado", clasificacion="consolidación")
+    texto = "Revisar con Alu_a el nivel conditionals_9, superado tras 2 intentos, comparando el primer intento con la solución final para comprobar qué cambio permitió alcanzar la solución."
     incidencias = find_individual_recommendation_violations(texto, candidate)
     assert any(i["motivo"] == "alumno_no_literal" for i in incidencias)
 
@@ -199,9 +199,9 @@ def test_rejects_fjun_capitalized_when_entity_is_lowercase_fjun():
 
 
 def test_rejects_unjustified_comprehension_inference():
-    candidate = _make_candidate(entidad="conditionals_9", alumno="fjun", estado="superado", clasificacion="consolidación", valor_numerico=7.0)
+    candidate = _make_candidate(entidad="conditionals_9", alumno="alu_a", estado="superado", clasificacion="consolidación", valor_numerico=7.0)
     texto = (
-        "Revisar con fjun el nivel conditionals_9, dado que ha requerido 7 intentos, lo que "
+        "Revisar con alu_a el nivel conditionals_9, dado que ha requerido 7 intentos, lo que "
         "sugiere que necesita un ajuste en su comprensión de las estructuras condicionales."
     )
     incidencias = find_individual_recommendation_violations(texto, candidate)
@@ -212,8 +212,8 @@ def test_rejects_unjustified_comprehension_inference():
 
 
 def test_rejects_identificar_las_causas():
-    candidate = _make_candidate(entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0)
-    texto = "Revisar con mxkp el nivel types_6 para identificar las causas de que no lo haya superado."
+    candidate = _make_candidate(entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0)
+    texto = "Revisar con alu_b el nivel types_6 para identificar las causas de que no lo haya superado."
     incidencias = find_individual_recommendation_violations(texto, candidate)
     assert any(i["motivo"] == "causa_no_evidenciada" for i in incidencias)
 
@@ -262,8 +262,8 @@ def test_rejects_first_person_verb():
 
 
 def test_rejects_recommendation_without_evidence():
-    candidate = _make_candidate(entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0)
-    texto = "Revisar con mxkp el nivel types_6 y proponer una actividad de repaso general."
+    candidate = _make_candidate(entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0)
+    texto = "Revisar con alu_b el nivel types_6 y proponer una actividad de repaso general."
     incidencias = find_individual_recommendation_violations(texto, candidate)
     assert any(i["motivo"] == "evidencia_ausente" for i in incidencias)
 
@@ -287,12 +287,12 @@ def test_rejects_recommendation_without_observable_purpose():
 
 def test_accepts_semantically_equivalent_action_phrasing():
     candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         acciones=("pedir al alumno que explique el procedimiento seguido", "revisar el intento registrado"),
         finalidad="observar hasta qué paso puede avanzar sin ayuda",
     )
     texto = (
-        "Revisar con mxkp el intento registrado en el nivel types_6, con el fin de observar "
+        "Revisar con alu_b el intento registrado en el nivel types_6, con el fin de observar "
         "hasta qué paso puede avanzar sin ayuda."
     )
     incidencias = find_individual_recommendation_violations(texto, candidate)
@@ -301,11 +301,11 @@ def test_accepts_semantically_equivalent_action_phrasing():
 
 def test_accepts_semantically_equivalent_finalidad_phrasing():
     candidate = _make_candidate(
-        entidad="conditionals_9", alumno="fjun", estado="superado", clasificacion="consolidación", valor_numerico=7.0,
+        entidad="conditionals_9", alumno="alu_a", estado="superado", clasificacion="consolidación", valor_numerico=7.0,
         finalidad="comprobar qué cambio permitió alcanzar la solución",
     )
     texto = (
-        "Revisar con fjun el nivel conditionals_9, superado tras 7 intentos, comparando el "
+        "Revisar con alu_a el nivel conditionals_9, superado tras 7 intentos, comparando el "
         "primer intento con la solución final para comprobar qué modificación permitió "
         "alcanzar la solución del ejercicio."
     )
@@ -318,25 +318,25 @@ def test_accepts_semantically_equivalent_finalidad_phrasing():
 
 def test_pending_level_with_one_attempt_validates_correctly():
     candidate = _make_candidate(
-        entidad="types_6", alumno="mxkp", estado="intentado y no superado", valor_numerico=1.0,
+        entidad="types_6", alumno="alu_b", estado="intentado y no superado", valor_numerico=1.0,
         evidencia="1 intento registrado", finalidad="observar hasta qué paso puede avanzar sin ayuda",
     )
     prompt = build_prompt_recomendacion_individual(candidate)
     assert '"nivel types_6"' in prompt
-    assert '"mxkp"' in prompt
-    texto = "Revisar con mxkp el nivel types_6 (1 intento registrado) para observar hasta qué paso puede avanzar sin ayuda."
+    assert '"alu_b"' in prompt
+    texto = "Revisar con alu_b el nivel types_6 (1 intento registrado) para observar hasta qué paso puede avanzar sin ayuda."
     incidencias = find_individual_recommendation_violations(texto, candidate)
     assert incidencias == []
 
 
 def test_level_passed_after_several_attempts_validates_correctly():
     candidate = _make_candidate(
-        entidad="conditionals_9", alumno="fjun", estado="superado", clasificacion="consolidación", valor_numerico=7.0,
+        entidad="conditionals_9", alumno="alu_a", estado="superado", clasificacion="consolidación", valor_numerico=7.0,
         acciones=("comparar el primer intento con la solución final",),
         finalidad="comprobar qué cambio permitió alcanzar la solución",
     )
     texto = (
-        "Revisar con fjun el nivel conditionals_9, superado tras 7 intentos, comparando el "
+        "Revisar con alu_a el nivel conditionals_9, superado tras 7 intentos, comparando el "
         "primer intento con la solución final para comprobar qué cambio permitió alcanzar la solución."
     )
     incidencias = find_individual_recommendation_violations(texto, candidate)
@@ -550,7 +550,7 @@ def test_validator_adapts_to_brand_new_student_and_level_ids():
 
 
 def test_no_hardcoded_dataset_identifiers_in_new_production_code():
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h")
     from src.xapi_report import _mandatory_entity_prompt_text
 
     combined = "\n".join(

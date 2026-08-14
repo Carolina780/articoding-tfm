@@ -289,7 +289,7 @@ def _individual_progress_recommendation(
     SIN que eso implique necesariamente una mejora medible). Usar la
     misma frase de "mejora observada" para ambos sería inexacto -bug real
     encontrado en la validación con datos reales de esta fase, ver
-    `fjun/basic_operators_5` (un `post_success_solution_change` con
+    `alu_a/basic_operators_5` (un `post_success_solution_change` con
     `exactly_same`, ninguna mejora numérica)-: solo el primer caso usa la
     plantilla de reconocimiento de mejora.
 

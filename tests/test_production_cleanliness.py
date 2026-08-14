@@ -125,7 +125,7 @@ def test_discarded_models_are_not_offered_in_the_teacher_interface():
 
 
 def test_new_runtime_config_code_has_no_hardcoded_dataset_identifiers():
-    forbidden_tokens = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu")
+    forbidden_tokens = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h")
     combined = "\n".join(
         [
             inspect.getsource(ollama_runtime),

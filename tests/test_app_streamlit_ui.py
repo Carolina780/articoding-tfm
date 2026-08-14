@@ -43,7 +43,7 @@ APP_PATH = str((__import__("pathlib").Path(__file__).resolve().parent.parent / "
 
 # Alumno real (data/raw/traces.json) con varias evidencias/recomendaciones,
 # reutilizado en varios tests para no repetir la generación completa.
-STUDENT_WITH_EVIDENCE = "tyvu"
+STUDENT_WITH_EVIDENCE = "alu_h"
 
 
 def _state(at: AppTest, key: str):

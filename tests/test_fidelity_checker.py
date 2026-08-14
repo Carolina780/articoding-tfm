@@ -40,7 +40,7 @@ def test_level_identifiers_with_embedded_digits_are_not_treated_as_numbers():
 
 
 def test_pseudonymized_codes_without_digits_do_not_confuse_the_extractor():
-    texto = "Hacer seguimiento individual a bzpw, fjun y tyvu."
+    texto = "Hacer seguimiento individual a alu_d, alu_a y alu_h."
     assert _extract_numeric_tokens(texto) == []
 
 

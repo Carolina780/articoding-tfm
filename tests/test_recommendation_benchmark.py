@@ -32,7 +32,7 @@ from src.config import DEFAULT_CONFIG
 from src.ollama_runtime import OllamaRuntimeConfig
 from src.xapi_report import RecommendationCandidate, _render_candidate_fallback_sentence
 
-_REAL_KNOWN_IDENTIFIERS = ("fjun", "mxkp", "qsfj", "bzpw", "kyuy", "lmgh", "mkyi", "tyvu", "types_6")
+_REAL_KNOWN_IDENTIFIERS = ("alu_a", "alu_b", "alu_c", "alu_d", "alu_e", "alu_f", "alu_g", "alu_h", "types_6")
 
 _FAKE_RUNTIME_CONFIG = OllamaRuntimeConfig(
     model="fake-model", base_url="http://localhost:11434", min_available_ram_gb=0.0, keep_alive=0
@@ -741,16 +741,16 @@ def test_report_group_id_puts_all_global_real_candidates_in_one_group():
 
 
 def test_report_group_id_groups_individual_real_candidates_by_student():
-    c_mxkp_1 = RecommendationCandidate(
+    c_alu_b_1 = RecommendationCandidate(
         candidate_id="a", alcance="nivel", entidad="types_6", identificador_tecnico="types_6", estado=None,
         evidencia_principal="e", referencia_comparacion=None, motivo_seleccion="m", clasificacion="c",
         acciones_permitidas=(), finalidad_observable="f", inferencias_prohibidas=(), valor_numerico=None,
-        bloque="Tipos de datos", alumno="mxkp",
+        bloque="Tipos de datos", alumno="alu_b",
     )
-    c_mxkp_2 = c_mxkp_1._replace(candidate_id="b", entidad="variables_10", identificador_tecnico="variables_10", bloque="Variables")
-    c_other_student = c_mxkp_1._replace(candidate_id="c", alumno="fjun")
-    assert benchmark.report_group_id(c_mxkp_1, "real", "individual") == benchmark.report_group_id(c_mxkp_2, "real", "individual")
-    assert benchmark.report_group_id(c_mxkp_1, "real", "individual") != benchmark.report_group_id(c_other_student, "real", "individual")
+    c_alu_b_2 = c_alu_b_1._replace(candidate_id="b", entidad="variables_10", identificador_tecnico="variables_10", bloque="Variables")
+    c_other_student = c_alu_b_1._replace(candidate_id="c", alumno="alu_a")
+    assert benchmark.report_group_id(c_alu_b_1, "real", "individual") == benchmark.report_group_id(c_alu_b_2, "real", "individual")
+    assert benchmark.report_group_id(c_alu_b_1, "real", "individual") != benchmark.report_group_id(c_other_student, "real", "individual")
 
 
 def test_report_group_id_isolates_each_synthetic_candidate():
@@ -896,7 +896,7 @@ def test_directed_battery_never_hardcodes_a_real_identifier():
     source = inspect.getsource(generate_directed_battery_cases)
     for real_id in _REAL_KNOWN_IDENTIFIERS:
         assert real_id not in source.lower()
-    assert "synalu031" not in source.lower()
+    assert "alu_legacy01" not in source.lower()
 
 
 def test_only_directed_cli_flag_runs_the_directed_battery(monkeypatch, tmp_path):
