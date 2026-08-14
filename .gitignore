@@ -1,0 +1,37 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+
+venv/
+.venv/
+
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/README.md
+
+outputs/
+outputs/benchmark_ollama/
+material_memoria_adicional/
+
+# Artefactos temporales de validación (fase 10: pueden contener
+# student_id/rutas de las trazas adicionales privadas, nunca deben versionarse).
+# Acotado a esta carpeta concreta, no a scratchpad/ entero.
+scratchpad/additional_traces_validation/
+
+scripts/expand_memoria_docx.py
+
+.env
+.env.*
+!.env.example
+
+.claude/
+.agents/
+
+*.docx
+~$*
+
+# Informes generados accidentalmente en la raíz
+/informe_*.pdf
+/informe_*.html
+/informe_*.md
