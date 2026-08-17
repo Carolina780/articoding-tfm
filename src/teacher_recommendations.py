@@ -698,6 +698,24 @@ def build_group_recommendations(
 # --- Utilidades compartidas ---------------------------------------------------
 
 
+def format_limitation_sentence(limitation: str) -> str:
+    """Presentación uniforme de una limitación: "Limitación: Frase con
+
+    mayúscula inicial y punto final." Única fuente de verdad para el
+    formato, usada tanto por `_join_text` (informe determinista/PDF) como
+    por `app._render_recommendation_cards` (tarjetas de Streamlit), para
+    que ambos coincidan (microcorrección de presentación, sección 2): antes
+    Streamlit mostraba la limitación cruda, sin la etiqueta "Limitación:"
+    que ya llevaba el PDF/Markdown.
+    """
+    if not limitation:
+        return ""
+    sentence = limitation[0].upper() + limitation[1:]
+    if not sentence.endswith((".", "!", "?")):
+        sentence += "."
+    return f"Limitación: {sentence}"
+
+
 def _join_text(observed_basis: str, suggested_action: str, limitations: list[str]) -> str:
     """`teacher_facing_text`: hecho + acción + (como mucho) una limitación,
 
@@ -712,7 +730,9 @@ def _join_text(observed_basis: str, suggested_action: str, limitations: list[str
     """
     parts = [p for p in (observed_basis, suggested_action) if p]
     if limitations:
-        parts.append(min(limitations, key=len))
+        formatted = format_limitation_sentence(min(limitations, key=len))
+        if formatted:
+            parts.append(formatted)
     return " ".join(parts)
 
 

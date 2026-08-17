@@ -2731,8 +2731,10 @@ def render_global_summary_section(metrics: dict[str, Any]) -> tuple[str, bool]:
     if total_events:
         comparable = coverage.get("comparable_events", 0)
         body += (
-            f" De las {total_events} transiciones y reintentos con evidencia docente analizados, "
-            f"{comparable} de {total_events} tuvieron una solución comparable entre intentos."
+            f" Se generaron {total_events} evidencias docentes (transiciones previas al primer "
+            "éxito, repeticiones sin cambios y reintentos posteriores al éxito); en "
+            f"{comparable} de esas {total_events} evidencias fue posible comparar la solución "
+            "entre los dos intentos."
         )
 
     return f"## Resumen del grupo\n\n{body}", True
@@ -3454,7 +3456,7 @@ def build_qualitative_evidence_clase(metrics: dict[str, Any]) -> str:
     if _has_value(metrics.get("pct_3_estrellas")):
         grupo_facts.append(
             EvidenceFact(
-                metrica="porcentaje de soluciones correctas del grupo con 3 estrellas",
+                metrica="porcentaje de niveles superados con calidad registrada del grupo que obtuvieron 3 estrellas",
                 valor=_format_pct_es(metrics["pct_3_estrellas"]),
                 clasificacion="fortaleza" if metrics["pct_3_estrellas"] >= 80 else "contexto descriptivo",
                 motivo="describe la calidad general del grupo; una calidad alta no es, por sí sola, motivo de intervención",
@@ -3506,7 +3508,7 @@ def build_qualitative_evidence_clase(metrics: dict[str, Any]) -> str:
             )
             facts.append(
                 EvidenceFact(
-                    metrica="porcentaje de soluciones correctas de este bloque con 3 estrellas",
+                    metrica="porcentaje de niveles superados con calidad registrada de este bloque que obtuvieron 3 estrellas",
                     valor=_format_pct_es(bloque["pct_3_estrellas_bloque"]),
                     clasificacion="motivo de revisión" if es_baja_calidad else "fortaleza",
                     motivo=motivo_txt,
@@ -3696,7 +3698,7 @@ def build_qualitative_evidence_alumno(metrics: dict[str, Any]) -> str:
     if _has_value(pct_3_estrellas):
         alumno_facts.append(
             EvidenceFact(
-                metrica="porcentaje de soluciones correctas con 3 estrellas",
+                metrica="porcentaje de niveles superados con calidad registrada que obtuvieron 3 estrellas",
                 valor=_format_pct_es(pct_3_estrellas),
                 clasificacion="fortaleza" if pct_3_estrellas >= 80 else "contexto descriptivo",
                 motivo="calidad general de las soluciones de este alumno; una calidad alta no es, por sí sola, motivo de intervención",
@@ -3778,7 +3780,7 @@ def build_qualitative_evidence_alumno(metrics: dict[str, Any]) -> str:
                     valor_numerico=bloque["estrellas_media_bloque"],
                 ),
                 EvidenceFact(
-                    metrica="porcentaje de soluciones correctas de este alumno en este bloque con 3 estrellas",
+                    metrica="porcentaje de niveles superados con calidad registrada de este alumno en este bloque que obtuvieron 3 estrellas",
                     valor=_format_pct_es(bloque["pct_3_estrellas_bloque"]),
                     clasificacion="fortaleza" if etiqueta == "mejor" else "motivo de revisión",
                     motivo=f"es el bloque con {'mejor' if etiqueta == 'mejor' else 'menor'} calidad relativa de este alumno",
@@ -3969,7 +3971,8 @@ def render_individual_summary_section(metrics: dict[str, Any]) -> tuple[str, boo
         body += (
             f" La calidad registrada por el juego muestra una media de "
             f"{_format_es_decimal(metrics['media_estrellas'])} estrellas "
-            f"({_format_es_decimal(metrics['pct_3_estrellas'])}% de las soluciones correctas con 3 estrellas)."
+            f"({_format_es_decimal(metrics['pct_3_estrellas'])}% de los niveles superados con calidad "
+            "registrada obtuvieron 3 estrellas)."
         )
 
     return f"## Resumen del recorrido\n\n{body}", True
@@ -5165,20 +5168,37 @@ def render_individual_progress_observed_section(metrics: dict[str, Any]) -> tupl
     """"Progreso observado" (fase 6): mejoras verificables tras el primer
 
     éxito (reducción de pasos, aumento de estrellas, criterio de estrella
-    ganado, cambio de solución antes del éxito), de
-    `src/teacher_evidence_selection.select_progress_observed`. Instrucción
-    explícita: una mejora nunca se presenta aquí como alerta ni se le
-    atribuye comprensión o aprendizaje — solo el hecho medible.
+    ganado), de `src/teacher_evidence_selection.select_progress_observed`.
+    Instrucción explícita: una mejora nunca se presenta aquí como alerta ni
+    se le atribuye comprensión o aprendizaje — solo el hecho medible.
+
+    Barrido de usabilidad (sección 5): `select_progress_observed` también
+    selecciona `post_success_solution_change` (la solución cambió, o se
+    mantuvo igual, tras el éxito, SIN que eso implique una mejora medible:
+    ver `_SOLUTION_CHANGE_FACTS` en `src/teacher_evidence.py`). Mostrar eso
+    bajo "Progreso observado" sugeriría una mejora no verificada, así que
+    aquí se separa en dos apartados: solo la mejora medible real
+    (`post_success_retry_improvement`) queda bajo "Progreso observado"; un
+    cambio de solución sin mejora medible se muestra aparte, bajo "Cambios
+    posteriores al éxito". No cambia qué evidencias selecciona la fase 6 ni
+    su prioridad/diversidad: solo el título bajo el que se presenta cada
+    tipo ya seleccionado.
     """
     rows = metrics.get("progreso_observado") or []
-    if not rows:
-        return (
-            "## Progreso observado\n\n"
-            "No se han registrado mejoras verificables adicionales con los datos disponibles.",
-            False,
-        )
-    listado = _bullet_rows(rows, lambda e: e.get("teacher_facing_text") or "")
-    return f"## Progreso observado\n\n{listado}", True
+    improvement_rows = [r for r in rows if r.get("evidence_type") == "post_success_retry_improvement"]
+    change_rows = [r for r in rows if r.get("evidence_type") != "post_success_retry_improvement"]
+
+    if improvement_rows:
+        progreso_md = _bullet_rows(improvement_rows, lambda e: e.get("teacher_facing_text") or "")
+    else:
+        progreso_md = "No se han registrado mejoras verificables adicionales con los datos disponibles."
+    section = f"## Progreso observado\n\n{progreso_md}"
+
+    if change_rows:
+        cambios_md = _bullet_rows(change_rows, lambda e: e.get("teacher_facing_text") or "")
+        section += f"\n\n## Cambios posteriores al éxito\n\n{cambios_md}"
+
+    return section, bool(improvement_rows or change_rows)
 
 
 def render_individual_evidence_limitations_section() -> str:
@@ -7990,10 +8010,13 @@ RecommendationOrigin = Literal["llm", "fallback", "mixed"]
 
 _RECOMMENDATION_ORIGIN_MESSAGES: dict[RecommendationOrigin, str] = {
     "llm": (
-        "Recomendaciones redactadas con un modelo de lenguaje a partir de las métricas del "
-        "informe y sometidas a validación automática."
+        "Recomendaciones redactadas con un modelo de lenguaje a partir de las evidencias y "
+        "resultados observables del informe, y sometidas a validación automática."
     ),
-    "fallback": "Recomendaciones generadas automáticamente a partir de las métricas del informe.",
+    "fallback": (
+        "Recomendaciones generadas automáticamente a partir de las evidencias y resultados "
+        "observables del informe."
+    ),
     "mixed": (
         "Algunas recomendaciones fueron redactadas con un modelo de lenguaje y otras se "
         "generaron mediante el método de respaldo basado en métricas."
@@ -8145,7 +8168,7 @@ def build_global_report_pdf_pages(report: "GlobalReport") -> list[Any]:
             if _has_value(metrics.get("intentos_por_nivel_mediana"))
             else "no disponible",
         ),
-        ("Soluciones con\n3 estrellas", _format_pct_es(metrics.get("pct_3_estrellas"))),
+        ("Niveles superados\ncon 3 estrellas", _format_pct_es(metrics.get("pct_3_estrellas"))),
     ]
     y = _pdf_kpi_row(page1, 0.775, kpis)
     y -= 0.02
@@ -8219,15 +8242,29 @@ def build_global_report_pdf_pages(report: "GlobalReport") -> list[Any]:
     # de la tabla inmediatamente debajo; al retirar esas gráficas (revisión
     # de tutores: la tabla ya muestra los valores exactos) ya no hace falta
     # reservar una página por sección, así que fluyen juntas y se compactan
-    # solas evitando huecos grandes o páginas casi vacías. Arrancan
-    # aprovechando el espacio libre que queda al final de la página 1 (el
-    # patrón de "página adoptada" ya usado antes en esta función), en vez de
-    # forzar siempre una página nueva: así una nota corta de cierre (la nota
-    # metodológica) no puede quedar sola en una página casi vacía solo por
-    # no caber por un margen pequeño al final de la última tabla.
+    # solas evitando huecos grandes o páginas casi vacías.
+    #
+    # Barrido de usabilidad (sección 15): con una clase pequeña,
+    # "Revisión docente" + "Recomendaciones" (`flow`) caben en una sola
+    # página (la 2), y reutilizar el hueco libre de la página 1 sigue
+    # siendo lo mejor (menos páginas en total: caso ya cubierto por
+    # `test_global_report_reuses_leftover_space_on_page_one_instead_of_a_near_empty_last_page`,
+    # sin tocar). Pero con más recomendaciones (clase real, varios
+    # candidatos), `flow` puede ocupar dos o más páginas, y esa última
+    # página de `flow` (p.ej. una recomendación suelta y la nota de origen)
+    # se quedaba casi vacía porque esta sección saltaba igualmente hacia
+    # atrás, a la página 1, en vez de continuar ahí. Se elige el hueco que
+    # corresponda: si `flow` no salió de su primera página, se reutiliza el
+    # de la página 1 (como antes); si `flow` ya ocupa varias páginas, se
+    # continúa donde terminó (mismo mecanismo de "página adoptada", pero
+    # encadenado en vez de saltar hacia atrás).
     flow2 = _PdfFlow(titulo_doc, fecha)
-    flow2._fig = page1
-    flow2._y = page1_content_bottom
+    if len(flow.pages) == 1:
+        flow2._fig = page1
+        flow2._y = page1_content_bottom
+    else:
+        flow2._fig = flow.pages[-1]
+        flow2._y = flow._y
 
     resumen_bloque = report.resumen_bloque.copy()
     quality_by_block = report.quality_by_block if report.quality_by_block is not None else pd.DataFrame()
@@ -8423,7 +8460,7 @@ def build_individual_report_pdf_pages(report: "IndividualReport") -> list[Any]:
             if _has_value(metrics.get("intentos_por_nivel"))
             else "no disponible",
         ),
-        ("Soluciones con 3 estrellas", _format_pct_es(metrics.get("pct_3_estrellas"))),
+        ("Niveles superados con 3 estrellas", _format_pct_es(metrics.get("pct_3_estrellas"))),
     ]
     flow._y = _pdf_kpi_row(flow._fig, flow._y, kpis) - 0.007
 
@@ -8459,14 +8496,25 @@ def build_individual_report_pdf_pages(report: "IndividualReport") -> list[Any]:
 
     flow.add_heading("Progreso observado", fontsize=12.5, min_follow=0.03)
     progreso_observado = metrics.get("progreso_observado") or []
-    if progreso_observado:
-        for index, evidencia in enumerate(progreso_observado, start=1):
+    # Barrido de usabilidad (sección 5): un cambio de solución posterior al
+    # éxito sin mejora medible (`post_success_solution_change`) no es
+    # "progreso" verificado; se muestra en su propio apartado, igual que en
+    # Streamlit y en el Markdown determinista (ver
+    # `render_individual_progress_observed_section`).
+    mejoras = [r for r in progreso_observado if r.get("evidence_type") == "post_success_retry_improvement"]
+    cambios = [r for r in progreso_observado if r.get("evidence_type") != "post_success_retry_improvement"]
+    if mejoras:
+        for index, evidencia in enumerate(mejoras, start=1):
             flow.add_numbered_item(index, evidencia.get("teacher_facing_text") or "")
     else:
         flow.add_paragraph(
             "No se han registrado mejoras verificables adicionales con los datos disponibles.",
             fontsize=10.3,
         )
+    if cambios:
+        flow.add_heading("Cambios posteriores al éxito", fontsize=12.5, min_follow=0.03)
+        for index, evidencia in enumerate(cambios, start=1):
+            flow.add_numbered_item(index, evidencia.get("teacher_facing_text") or "")
 
     # "Evidencias relevantes" se omite como encabezado propio cuando la tabla
     # de comparación existe: su único contenido es esa tabla, cuyo título

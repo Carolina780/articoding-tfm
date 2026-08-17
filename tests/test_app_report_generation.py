@@ -843,7 +843,7 @@ def test_navigation_section_uses_new_title_and_labels():
     import inspect
 
     source = inspect.getsource(app.show_navigation_patterns_section)
-    assert '"Cómo recorre el alumnado los niveles"' in source
+    assert "Cómo recorre el alumnado los niveles" in source
     assert "Análisis descriptivo de las transiciones entre niveles" not in source
     assert "Patrones de navegacion" not in source
     assert "_NAVIGATION_INTRO_TEXT" in source

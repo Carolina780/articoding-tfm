@@ -220,14 +220,16 @@ def test_recommendation_origin_state_mixed_when_partially_accepted():
 
 def test_recommendation_origin_message_matches_exact_specified_texts():
     assert recommendation_origin_message(True, True, False) == (
-        "Recomendaciones redactadas con un modelo de lenguaje a partir de las métricas del "
-        "informe y sometidas a validación automática."
+        "Recomendaciones redactadas con un modelo de lenguaje a partir de las evidencias y "
+        "resultados observables del informe, y sometidas a validación automática."
     )
     assert recommendation_origin_message(True, False, False) == (
-        "Recomendaciones generadas automáticamente a partir de las métricas del informe."
+        "Recomendaciones generadas automáticamente a partir de las evidencias y resultados "
+        "observables del informe."
     )
     assert recommendation_origin_message(False, False, False) == (
-        "Recomendaciones generadas automáticamente a partir de las métricas del informe."
+        "Recomendaciones generadas automáticamente a partir de las evidencias y resultados "
+        "observables del informe."
     )
     assert recommendation_origin_message(True, True, True) == (
         "Algunas recomendaciones fueron redactadas con un modelo de lenguaje y otras se "

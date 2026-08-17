@@ -494,12 +494,16 @@ La app permite:
 
 - usar el archivo local `data/raw/traces.json`
 - cargar otro archivo xAPI en formato JSON Lines
+- ver qué dataset esta activo en cada momento (archivo, alumnos detectados y numero de statements cargados)
+- seleccionar el alumno del informe individual de una lista desplegable con los alumnos detectados en el dataset activo (con un campo manual como alternativa)
 - generar el informe global de la clase
 - generar informes individuales por alumno
 - visualizar el contenido del informe (texto Markdown) en el navegador
 - descargar el informe como PDF
 - descargar todos los informes individuales generados como un ZIP de PDFs
 - guardar una copia en la carpeta `outputs/`
+
+Al cambiar el dataset activo (otro archivo subido, u otro contenido con el mismo nombre), los informes generados con el dataset anterior se limpian de la pantalla, para que no quede un informe antiguo mostrado junto a datos nuevos.
 
 El archivo PDF se descarga directamente desde la app (`st.download_button`). El Markdown y el HTML del informe se generan siempre, pero la interfaz de Streamlit no ofrece un boton de descarga propio para ellos: el Markdown puede consultarse en un expansor de la propia pagina, y el HTML solo se escribe a disco al ejecutar `run_pipeline.py` desde la linea de comandos.
 

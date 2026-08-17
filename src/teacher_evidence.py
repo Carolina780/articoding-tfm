@@ -192,6 +192,24 @@ _FAILED_RETRY_LIMITATION = (
 )
 
 
+def _as_sentence(fragment: str) -> str:
+    """Convierte un fragmento crudo (p. ej. el `limitations` de
+
+    `src/solution_diff.py`, en minúscula y sin punto final: "solución del
+    intento de origen no disponible o no interpretable") en una frase bien
+    formada, para que nunca quede como texto suelto al concatenarse con
+    otras frases (`_build_teacher_text` aquí, `_join_text` en
+    `teacher_recommendations.py`). No cambia el campo original de
+    `solution_diff.py` (que ya tiene su propio uso correcto, ver
+    `describe_diff`), solo esta copia derivada."""
+    if not fragment:
+        return fragment
+    sentence = fragment[0].upper() + fragment[1:]
+    if not sentence.endswith((".", "!", "?")):
+        sentence += "."
+    return sentence
+
+
 def _fmt_number(value: Any) -> Any:
     """Formatea un número para texto docente: pandas convierte columnas
 
@@ -387,7 +405,7 @@ def _transition_evidence_row(row: pd.Series, evidence_type: str) -> dict[str, An
 
     limitations: list[str] = []
     if row.get("limitations"):
-        limitations.append(row["limitations"])
+        limitations.append(_as_sentence(row["limitations"]))
     if limitation_sentence:
         limitations.append(limitation_sentence)
     if ctx["catalog_limitation"]:
@@ -537,7 +555,7 @@ def _post_success_result_row(row: pd.Series) -> dict[str, Any]:
 
     limitations: list[str] = []
     if row.get("limitations"):
-        limitations.append(row["limitations"])
+        limitations.append(_as_sentence(row["limitations"]))
     if limitation_sentence:
         limitations.append(limitation_sentence)
     if ctx["catalog_limitation"]:
@@ -590,7 +608,7 @@ def _post_success_solution_row(row: pd.Series) -> dict[str, Any]:
 
     limitations: list[str] = []
     if row.get("limitations"):
-        limitations.append(row["limitations"])
+        limitations.append(_as_sentence(row["limitations"]))
     if ctx["catalog_limitation"]:
         limitations.append(ctx["catalog_limitation"])
         source_fields.append("catalog.limitations")

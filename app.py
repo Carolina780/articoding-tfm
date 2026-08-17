@@ -62,7 +62,13 @@ from src.xapi_report import (
     sanitize_llm_recommendations,
     _RECOMENDACION_JSON_SCHEMA,
 )
-from src.teacher_evidence import build_teacher_evidence, get_student_evidence
+from src.teacher_evidence import (
+    _FAILED_RETRY_LIMITATION,
+    _IMPROVEMENT_INTENT_LIMITATION,
+    _NO_CHANGE_LIMITATION,
+    build_teacher_evidence,
+    get_student_evidence,
+)
 from src.teacher_evidence_selection import (
     MAX_LEVELS_TO_REVIEW as MAX_INDIVIDUAL_LEVELS_TO_REVIEW,
     MAX_PROCESS_EVIDENCES,
@@ -76,6 +82,7 @@ from src.group_teacher_evidence import (
 from src.teacher_recommendations import (
     MAX_GROUP_RECOMMENDATIONS,
     MAX_INDIVIDUAL_RECOMMENDATIONS,
+    format_limitation_sentence,
 )
 from src.config import DEFAULT_CONFIG
 from src.ollama_runtime import (
@@ -244,17 +251,12 @@ def main() -> None:
             )
             st.caption(f"Pesos actuales (AHP): {actuales}.")
 
-        with st.expander("Detalle técnico de la señal de apoyo"):
-            st.caption(
-                "Los pesos AHP se calculan a partir de una matriz de comparación por pares "
-                "(método del autovector principal) y se validan con su ratio de consistencia."
-            )
-            st.dataframe(pd.DataFrame(ahp_weights_info["matriz_comparacion"]), use_container_width=True)
-            st.caption(
-                f"Ratio de consistencia: {ahp_weights_info['ratio_consistencia']} "
-                f"({'consistente' if ahp_weights_info['consistente'] else 'requiere revisión'}, "
-                "umbral habitual 0,10)."
-            )
+        # Barrido de usabilidad (sección 3): el detalle técnico completo
+        # (matriz de comparación, ratio de consistencia) se movió al cuerpo
+        # principal, sección "Detalle técnico" al final de la página
+        # (ver más abajo, tras el bloque de informes individuales), cerrado
+        # por defecto: la barra lateral conserva solo el resumen compacto
+        # de arriba.
 
         st.header("Salida")
         save_outputs = st.checkbox("Guardar copia en outputs/", value=True)
@@ -271,6 +273,54 @@ def main() -> None:
     if uploaded_file is None and not use_default:
         st.info("Sube un archivo .json/.jsonl o marca la opcion para usar el archivo local del proyecto.")
         return
+
+    # Barrido de usabilidad (secciones 1 y 2): qué dataset está activo ahora
+    # mismo no quedaba visible en ningún sitio del cuerpo principal. Se lee
+    # una copia en memoria del archivo subido (`BytesIO(uploaded_file.getvalue())`)
+    # para no consumir el cursor del `UploadedFile` original, que se vuelve a
+    # leer más abajo (`load_uploaded_or_default`) al generar un informe real:
+    # un `UploadedFile` es un flujo de un solo uso, y ambas lecturas ocurren
+    # en la misma ejecución del script cuando se pulsa un botón. No se
+    # guarda ninguna copia del archivo más allá de esta ejecución (nada
+    # nuevo persiste tras un refresh: sigue siendo el comportamiento propio
+    # de Streamlit).
+    # No se usa `return` si falla esta lectura: es solo una vista previa
+    # (banner + selector de alumno). Antes, un fallo al generar un informe
+    # concreto solo mostraba un error junto al botón pulsado y el resto de
+    # la página seguía usable (cada botón tiene su propio try/except más
+    # abajo); esta vista previa debe degradarse igual, sin cortar toda la
+    # página, para no romper esa misma resiliencia.
+    dataset_label = uploaded_file.name if uploaded_file is not None else DATA_PATH.name
+    alumnos_detectados: list[str] = []
+    try:
+        dataset_source = BytesIO(uploaded_file.getvalue()) if uploaded_file is not None else DATA_PATH
+        df_dataset_preview = load_xapi_jsonl(dataset_source)
+        alumnos_detectados = sorted(prepare_events(df_dataset_preview)["student_id"].astype(str).unique().tolist())
+        st.info(
+            f"**Datos activos:** {dataset_label} · {_format_es_int(len(alumnos_detectados))} alumnos · "
+            f"{_format_es_int(len(df_dataset_preview))} statements"
+        )
+
+        # Si el dataset activo cambia (otro archivo, u otro contenido con el
+        # mismo nombre), se limpian los informes generados con el dataset
+        # anterior: de lo contrario quedaría un informe antiguo mostrado
+        # debajo de un banner de "Datos activos" ya actualizado.
+        active_dataset_key = (
+            dataset_label,
+            uploaded_file.size if uploaded_file is not None else None,
+            len(df_dataset_preview),
+            tuple(alumnos_detectados),
+        )
+        previous_dataset_key = st.session_state.get("active_dataset_key")
+        if _dataset_key_changed(previous_dataset_key, active_dataset_key):
+            for key in ("global_report", "individual_report", "all_individual_reports"):
+                st.session_state.pop(key, None)
+        st.session_state["active_dataset_key"] = active_dataset_key
+    except Exception as exc:
+        st.warning(
+            f"No se ha podido leer «{dataset_label}» todavía: {exc}. Puedes intentar generar un "
+            "informe de todos modos; si el archivo no es válido, el error se mostrará ahí."
+        )
 
     # Protección frente a pulsaciones repetidas: mientras una generación está en
     # curso, el botón correspondiente se deshabilita (ver `disabled=` más abajo) y,
@@ -335,11 +385,26 @@ def main() -> None:
 
     st.divider()
     st.subheader("Informe individual de alumno")
-    student_id = st.text_input(
-        "Nombre o código del alumno",
-        placeholder="Ejemplo: alumno_01",
-        help="Debe coincidir con el identificador guardado en actor.account.name dentro de las trazas xAPI.",
+    # Barrido de usabilidad (sección 2): selector buscable a partir de los
+    # alumnos detectados en el dataset activo (`alumnos_detectados`, calculado
+    # más arriba junto al banner de "Datos activos"), en vez de escribir el
+    # código a mano. `st.selectbox` ya es buscable por teclado en Streamlit.
+    # Se mantiene un campo manual como alternativa secundaria (colapsado),
+    # por si el identificador exacto no aparece en la lista detectada.
+    selected_student_id = st.selectbox(
+        "Seleccionar alumno",
+        options=alumnos_detectados,
+        index=None,
+        placeholder="Elige un alumno del dataset activo...",
+        help="Alumnos detectados en el dataset activo (actor.account.name dentro de las trazas xAPI).",
     )
+    with st.expander("Introducir el identificador manualmente (alternativa)"):
+        manual_student_id = st.text_input(
+            "Nombre o código del alumno",
+            placeholder="Ejemplo: alumno_01",
+            help="Usa esto solo si el identificador que buscas no aparece en el selector de arriba.",
+        )
+    student_id = selected_student_id or manual_student_id.strip()
 
     individual_spinner_msg = (
         "Generando recomendaciones con un modelo de lenguaje; puede tardar varios minutos "
@@ -360,7 +425,7 @@ def main() -> None:
             # botón "Generar todos los informes individuales", las
             # descargas y cualquier informe global ya generado) solo porque
             # este campo estaba vacío.
-            st.warning("Escribe primero el nombre o código del alumno.")
+            st.warning("Selecciona un alumno de la lista, o escribe su identificador manualmente.")
         else:
             with _generation_guard("individual"):
                 with st.spinner(individual_spinner_msg):
@@ -459,6 +524,36 @@ def main() -> None:
                 file_name="informes_individuales.zip",
                 mime="application/zip",
             )
+
+    st.divider()
+    with st.expander("Detalle técnico"):
+        st.markdown("##### Detalle técnico de la señal de apoyo")
+        st.caption(
+            "Los pesos AHP se calculan a partir de una matriz de comparación por pares "
+            "(método del autovector principal) y se validan con su ratio de consistencia."
+        )
+        st.dataframe(pd.DataFrame(ahp_weights_info["matriz_comparacion"]), use_container_width=True)
+        st.caption(
+            f"Ratio de consistencia: {ahp_weights_info['ratio_consistencia']} "
+            f"({'consistente' if ahp_weights_info['consistente'] else 'requiere revisión'}, "
+            "umbral habitual 0,10)."
+        )
+
+
+def _format_es_int(value: int) -> str:
+    """Miles con punto (convención española para el cuerpo de texto), p.ej. 16.121."""
+    return f"{int(value):,}".replace(",", ".")
+
+
+def _dataset_key_changed(previous_key: tuple | None, current_key: tuple) -> bool:
+    """True si el dataset activo cambió respecto a la ejecución anterior (sección 1).
+
+    `previous_key is None` es la primera carga (nada que limpiar todavía),
+    no un cambio: separada de `main()` para poder probar esta decisión sin
+    tener que simular una subida de archivo con `AppTest` (Streamlit no lo
+    permite todavía).
+    """
+    return previous_key is not None and previous_key != current_key
 
 
 def load_uploaded_or_default(uploaded_file, use_default: bool):
@@ -1198,8 +1293,8 @@ def _render_global_kpi_cards(metrics: dict) -> None:
         ),
         (
             f"{_format_es_decimal(pct_3_estrellas)} %" if pct_3_estrellas is not None else "no disponible",
-            "Soluciones con 3 estrellas",
-            "",
+            "Niveles superados",
+            "con 3 estrellas",
         ),
     ]
     cards_html = "".join(
@@ -1276,6 +1371,98 @@ def _strip_markdown_heading(section_markdown: str) -> str:
     return body.strip() or section_markdown
 
 
+# Microcorrección de presentación (sección 1): frase docente breve por
+# `evidence_type`, para la vista compacta de Streamlit. Sustituye el uso
+# anterior de `observed_facts[0]` (technical: "Intento 1 (fallo) -> intento
+# 2 (fallo)." o "Comparación de solución (intento 2 frente al primer éxito,
+# intento 1).") y de `limitations` crudo (podía traer frases internas del
+# pipeline, p. ej. "no se comparan pasos ni estrellas de forma
+# significativa (siguen mostrándose si la traza los trajera, pero no se
+# esperan)"). No es un dato nuevo: describe el mismo `evidence_type` que ya
+# clasifica la fila (fase 5, `src/teacher_evidence.py`), solo con una
+# redacción pensada para lectura directa. El texto técnico íntegro
+# (`teacher_facing_text`, sin cambios) sigue disponible en el expander
+# "Detalle de las evidencias".
+_EVIDENCE_TYPE_SHORT_SENTENCES = {
+    "pre_first_success_change": "Se registró un cambio en la solución justo antes de superar el nivel.",
+    "pre_first_success_no_change": "La solución se repitió sin cambios en los intentos previos a superar el nivel.",
+    "repeated_solution_no_change": "La solución se repitió sin cambios entre dos intentos fallidos.",
+    "post_success_retry_improvement": "Se registró una mejora medible en un intento posterior al primer éxito.",
+    "post_success_retry_same_result": "Se registró un reintento posterior al primer éxito con el mismo resultado.",
+    "post_success_retry_failed": "Se registró un intento posterior al primer éxito que no tuvo éxito.",
+    "post_success_retry_regression": (
+        "Se registró un reintento posterior al primer éxito con un resultado inferior al del primer éxito."
+    ),
+    "post_success_solution_change": "La solución cambió en un intento posterior al primer éxito.",
+}
+
+# `comparison_unavailable` cubre dos situaciones distintas (fase 5): una
+# transición sin solución interpretable en alguno de los dos intentos
+# comparados (`transition_type` en `source_fields`, ver
+# `_transition_evidence_row`), o un reintento posterior al éxito sin
+# solución interpretable (`retry_attempt_idx` en `source_fields`, ver
+# `_post_success_result_row`). El propio dato ya distingue cuál es cuál;
+# aquí solo se elige la frase adecuada para cada caso.
+_COMPARISON_UNAVAILABLE_TRANSITION_SENTENCE = (
+    "No fue posible comparar el código entre los dos intentos porque las soluciones necesarias "
+    "no estaban disponibles o no eran interpretables."
+)
+_COMPARISON_UNAVAILABLE_RETRY_SENTENCE = (
+    "Se registró un reintento posterior al primer éxito, pero no fue posible comparar su "
+    "solución con la del primer éxito."
+)
+
+# Misma correspondencia tipo -> limitación específica que ya usa
+# `_transition_evidence_row`/`_post_success_result_row` en
+# `src/teacher_evidence.py` (constantes reutilizadas, no reescritas), para
+# NO mostrar aquí el aviso pedagógico genérico del catálogo ("El objetivo
+# documentado corresponde al nivel de categoría...", casi siempre más largo
+# y menos específico que estas). Los tipos que no aparecen aquí no tienen
+# una limitación específica en el dato original: la vista compacta se
+# queda solo con el hecho observable para esos casos.
+_EVIDENCE_TYPE_SPECIFIC_LIMITATION = {
+    "pre_first_success_no_change": _NO_CHANGE_LIMITATION,
+    "repeated_solution_no_change": _NO_CHANGE_LIMITATION,
+    "post_success_retry_improvement": _IMPROVEMENT_INTENT_LIMITATION,
+    "post_success_retry_failed": _FAILED_RETRY_LIMITATION,
+}
+
+
+def _short_evidence_summary(evidencia: dict) -> tuple[str, str]:
+    """(título, resumen breve) de una evidencia para la vista docente compacta
+
+    de Streamlit (sección 7): nombre del nivel, categoría, y un único hecho
+    observable en lenguaje docente (`_EVIDENCE_TYPE_SHORT_SENTENCES`, más la
+    limitación específica del tipo cuando existe una). El texto íntegro
+    (`teacher_facing_text`, sin cambios) sigue disponible en el expander
+    "Detalle de las evidencias": esta función no modifica la evidencia
+    almacenada, solo elige qué mostrar en la vista principal.
+    """
+    titulo = evidencia.get("level_title") or evidencia.get("level_id") or ""
+    categoria = evidencia.get("category_name")
+    if categoria:
+        titulo = f"{titulo} — {categoria}"
+
+    evidence_type = evidencia.get("evidence_type")
+    if evidence_type == "comparison_unavailable":
+        source_fields = evidencia.get("source_fields") or []
+        if "retry_attempt_idx" in source_fields:
+            resumen = _COMPARISON_UNAVAILABLE_RETRY_SENTENCE
+        else:
+            resumen = _COMPARISON_UNAVAILABLE_TRANSITION_SENTENCE
+    else:
+        hecho = _EVIDENCE_TYPE_SHORT_SENTENCES.get(evidence_type, "")
+        limitacion = _EVIDENCE_TYPE_SPECIFIC_LIMITATION.get(evidence_type, "")
+        resumen = " ".join(p for p in (hecho, limitacion) if p)
+    return titulo, resumen
+
+
+_HOW_TO_INTERPRET_RECOMMENDATIONS = (
+    "Estas recomendaciones se basan en comportamientos observables en las trazas y no "
+    "constituyen un diagnóstico del aprendizaje. Requieren revisión docente."
+)
+
+
 def _render_recommendation_cards(
     recommendations: list[dict] | None, max_items: int, empty_message: str
 ) -> None:
@@ -1285,6 +1472,14 @@ def _render_recommendation_cards(
     `suggested_action`, `limitations`) sin recalcular ni reescribir el
     texto docente: la acción se resalta en negrita para que destaque sobre
     el hecho observado, tal como pide la revisión visual de esta fase.
+
+    Barrido de usabilidad (sección 10): la advertencia general ("no puede
+    concluirse de las trazas...") se repetía, casi idéntica, en cada
+    tarjeta. Aquí se muestra por tarjeta solo la limitación más específica
+    (la más breve, igual que `_join_text` en `teacher_recommendations.py`);
+    la advertencia general se movió a una única nota al final del bloque
+    (`_HOW_TO_INTERPRET_RECOMMENDATIONS`), no se elimina, solo se deja de
+    repetir en cada tarjeta.
     """
     if not recommendations:
         st.info(empty_message)
@@ -1297,7 +1492,7 @@ def _render_recommendation_cards(
         action = escape(rec.get("suggested_action") or "")
         limitations = rec.get("limitations") or []
         limitation_html = (
-            f'<div class="reco-card-limitation">No puede concluirse de las trazas: {escape(limitations[0])}</div>'
+            f'<div class="reco-card-limitation">{escape(format_limitation_sentence(min(limitations, key=len)))}</div>'
             if limitations
             else ""
         )
@@ -1309,6 +1504,7 @@ def _render_recommendation_cards(
             f"{limitation_html}</div>",
             unsafe_allow_html=True,
         )
+    st.caption(f"**Cómo interpretar estas recomendaciones:** {_HOW_TO_INTERPRET_RECOMMENDATIONS}")
 
 
 def show_individual_teacher_insights(report) -> None:
@@ -1339,19 +1535,34 @@ def show_individual_teacher_insights(report) -> None:
 
     with col_evidencias:
         st.markdown("##### Evidencias del proceso")
-        evidencias = metrics.get("evidencias_del_proceso") or []
+        evidencias = (metrics.get("evidencias_del_proceso") or [])[:MAX_PROCESS_EVIDENCES]
         if not evidencias:
             st.caption("No hay evidencias suficientes con los datos disponibles para este alumno.")
         else:
-            for evidencia in evidencias[:MAX_PROCESS_EVIDENCES]:
-                st.markdown(f"- {evidencia.get('teacher_facing_text') or ''}")
+            for evidencia in evidencias:
+                titulo, resumen = _short_evidence_summary(evidencia)
+                st.markdown(f"- **{titulo}**{f': {resumen}' if resumen else ''}")
+            with st.expander("Detalle de las evidencias"):
+                for evidencia in evidencias:
+                    st.markdown(f"- {evidencia.get('teacher_facing_text') or ''}")
 
     st.markdown("##### Progreso observado")
     progreso = metrics.get("progreso_observado") or []
-    if not progreso:
+    # Solo la mejora medible real (reducción de pasos, más estrellas, un
+    # criterio de estrella ganado) se presenta como progreso; un cambio de
+    # solución posterior al éxito sin mejora medible se muestra aparte,
+    # igual que en el PDF/Markdown (ver
+    # `render_individual_progress_observed_section` en src/xapi_report.py).
+    mejoras = [r for r in progreso if r.get("evidence_type") == "post_success_retry_improvement"][:MAX_PROGRESS_OBSERVED]
+    cambios = [r for r in progreso if r.get("evidence_type") != "post_success_retry_improvement"][:MAX_PROGRESS_OBSERVED]
+    if not mejoras:
         st.caption("No se han registrado mejoras verificables adicionales con los datos disponibles.")
     else:
-        for item in progreso[:MAX_PROGRESS_OBSERVED]:
+        for item in mejoras:
+            st.markdown(f"- {item.get('teacher_facing_text') or ''}")
+    if cambios:
+        st.markdown("##### Cambios posteriores al éxito")
+        for item in cambios:
             st.markdown(f"- {item.get('teacher_facing_text') or ''}")
 
     st.markdown("##### Recomendaciones docentes")
@@ -1383,6 +1594,14 @@ def show_global_teacher_insights(report) -> None:
     if not categorias and not niveles:
         st.caption("No se han identificado categorías o niveles que destaquen con los criterios actuales.")
     else:
+        # Barrido de usabilidad (sección 14): la redacción anterior
+        # terminaba en un paréntesis técnico con las etiquetas de criterio
+        # pegadas ("... 12 eventos (criterio1; criterio2)"), muy parecido a
+        # una salida de pipeline. Aquí se mantienen las mismas cifras, pero
+        # el patrón observado pasa a su propia frase ("Patrón observado:
+        # ..."), sin paréntesis técnicos de cierre. El PDF conserva el
+        # formato más denso (`render_global_categories_levels_section` en
+        # src/xapi_report.py, sin tocar).
         col_cat, col_niv = st.columns(2)
         with col_cat:
             st.caption("Categorías")
@@ -1390,9 +1609,10 @@ def show_global_teacher_insights(report) -> None:
                 st.caption("Ninguna con los criterios actuales.")
             for cat in categorias:
                 criterios = "; ".join(cat.get("criteria_labels")[:2]) if cat.get("criteria_labels") else ""
+                patron = f" Patrón observado: {criterios}." if criterios else ""
                 st.markdown(
-                    f"- **{cat.get('category_name')}**: {cat.get('num_students')} de {total_alumnos} "
-                    f"alumnos, {cat.get('num_events')} eventos ({criterios})"
+                    f"- **{cat.get('category_name')}** — {cat.get('num_students')} de {total_alumnos} "
+                    f"alumnos, {cat.get('num_events')} eventos.{patron}"
                 )
         with col_niv:
             st.caption("Niveles")
@@ -1400,10 +1620,11 @@ def show_global_teacher_insights(report) -> None:
                 st.caption("Ninguno con los criterios actuales.")
             for nivel in niveles:
                 criterios = "; ".join(nivel.get("criteria_labels")[:2]) if nivel.get("criteria_labels") else ""
+                patron = f" Patrón observado: {criterios}." if criterios else ""
                 st.markdown(
-                    f"- **{nivel.get('level_id')}** ({nivel.get('category_name')}): "
+                    f"- **{nivel.get('level_id')}** ({nivel.get('category_name')}) — "
                     f"{nivel.get('num_students')} de {total_alumnos} alumnos, {nivel.get('num_events')} "
-                    f"eventos ({criterios})"
+                    f"eventos.{patron}"
                 )
 
     st.markdown("##### Patrones del proceso")
@@ -1564,84 +1785,146 @@ _NAVIGATION_COMPACT_TABLE_HELP = {
 
 
 def show_navigation_patterns_section(report) -> None:
+    """Cómo recorre el alumnado los niveles (sección 11, barrido de usabilidad).
+
+    Antes todo el apartado (incluidos los indicadores agregados) vivía
+    dentro de un único expander colapsado, así que había que hacer clic
+    para verlos. Ahora los indicadores agregados y la tabla compacta por
+    alumno quedan visibles directamente en el cuerpo principal; solo la
+    tabla completa por alumno y el resto de detalle técnico se mantienen en
+    "Detalle técnico de navegación", cerrado por defecto (ya existía).
+    """
     navigation = getattr(report, "navigation_analysis", None) or {}
     streaks = getattr(report, "retry_streaks", None)
 
-    with st.expander("Cómo recorre el alumnado los niveles"):
-        st.caption(_NAVIGATION_INTRO_TEXT)
+    st.markdown("##### Cómo recorre el alumnado los niveles")
+    st.caption(_NAVIGATION_INTRO_TEXT)
 
-        resumen_global = navigation.get("resumen_global") or {}
-        resumen_alumno = navigation.get("resumen_alumno")
-        top_desviaciones = navigation.get("top_desviaciones")
+    resumen_global = navigation.get("resumen_global") or {}
+    resumen_alumno = navigation.get("resumen_alumno")
+    top_desviaciones = navigation.get("top_desviaciones")
 
-        if not resumen_global:
-            st.info("No hay suficientes transiciones entre niveles para este análisis.")
-        else:
-            grupo_reintentos_por_nivel = None
-            if resumen_alumno is not None and not resumen_alumno.empty:
-                total_transiciones_alumno = resumen_alumno["num_transiciones"].sum()
-                if total_transiciones_alumno:
-                    grupo_reintentos_por_nivel = round(
-                        float(resumen_alumno["num_reintentos_consecutivos"].sum() / total_transiciones_alumno), 2
-                    )
+    if not resumen_global:
+        st.info("No hay suficientes transiciones entre niveles para este análisis.")
+    else:
+        grupo_reintentos_por_nivel = None
+        if resumen_alumno is not None and not resumen_alumno.empty:
+            total_transiciones_alumno = resumen_alumno["num_transiciones"].sum()
+            if total_transiciones_alumno:
+                grupo_reintentos_por_nivel = round(
+                    float(resumen_alumno["num_reintentos_consecutivos"].sum() / total_transiciones_alumno), 2
+                )
 
-            # Sección 9 (revisión manual): frase interpretativa breve y prudente,
-            # construida dinámicamente a partir del propio dato (nunca fija);
-            # no interpreta revisitas/vueltas/saltos/reintentos como
-            # dificultad, fracaso, omisión o falta de comprensión.
-            st.caption(
-                f"El recorrido observado fue mayoritariamente secuencial: el "
-                f"{_format_es_decimal(resumen_global['pct_progresion_normal'])} % de las transiciones "
-                "avanzó al nivel siguiente."
-            )
+        # Sección 9 (revisión manual): frase interpretativa breve y prudente,
+        # construida dinámicamente a partir del propio dato (nunca fija);
+        # no interpreta revisitas/vueltas/saltos/reintentos como
+        # dificultad, fracaso, omisión o falta de comprensión.
+        st.caption(
+            f"El recorrido observado fue mayoritariamente secuencial: el "
+            f"{_format_es_decimal(resumen_global['pct_progresion_normal'])} % de las transiciones "
+            "avanzó al nivel siguiente."
+        )
 
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric(_NAVIGATION_TIPO_LABELS["progresion_normal"], f"{_format_es_decimal(resumen_global['pct_progresion_normal'])} %")
-            col2.metric(_NAVIGATION_TIPO_LABELS["retroceso"], f"{_format_es_decimal(resumen_global['pct_retroceso'])} %")
-            col3.metric(
-                "Revisitas a niveles ya trabajados",
-                f"{_format_es_decimal(resumen_global['pct_repeticion'])} %",
-                help="Porcentaje de transiciones hacia un nivel ya intentado antes por ese alumno.",
-            )
-            col4.metric(
-                "Reintentos inmediatos por nivel intentado",
-                "no disponible" if grupo_reintentos_por_nivel is None else _format_es_decimal(grupo_reintentos_por_nivel),
-                help=(
-                    "Reintentos inmediatos (mismo nivel, justo después del intento anterior) "
-                    "divididos entre las transiciones totales del grupo."
-                ),
-            )
-            if resumen_global.get("pct_retroceso_y_revisita", 0) > 0:
-                st.caption(_RETROCESO_REVISITA_OVERLAP_NOTE)
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric(_NAVIGATION_TIPO_LABELS["progresion_normal"], f"{_format_es_decimal(resumen_global['pct_progresion_normal'])} %")
+        col2.metric(_NAVIGATION_TIPO_LABELS["retroceso"], f"{_format_es_decimal(resumen_global['pct_retroceso'])} %")
+        col3.metric(
+            "Revisitas a niveles ya trabajados",
+            f"{_format_es_decimal(resumen_global['pct_repeticion'])} %",
+            help="Porcentaje de transiciones hacia un nivel ya intentado antes por ese alumno.",
+        )
+        col4.metric(
+            "Reintentos inmediatos por nivel intentado",
+            "no disponible" if grupo_reintentos_por_nivel is None else _format_es_decimal(grupo_reintentos_por_nivel),
+            help=(
+                "Reintentos inmediatos (mismo nivel, justo después del intento anterior) "
+                "divididos entre las transiciones totales del grupo."
+            ),
+        )
+        if resumen_global.get("pct_retroceso_y_revisita", 0) > 0:
+            st.caption(_RETROCESO_REVISITA_OVERLAP_NOTE)
 
-            st.write("Por alumno")
-            compact_table = resumen_alumno.copy()
-            compact_table["pct_retroceso_count"] = (
-                compact_table["pct_retroceso"] / 100 * compact_table["num_transiciones"]
-            ).round().astype(int)
-            compact_table["reintentos_por_nivel_intentado"] = (
-                compact_table["num_reintentos_consecutivos"]
-                / compact_table["num_transiciones"].replace(0, pd.NA)
-            ).round(2)
-            visible_columns = [c for c in _NAVIGATION_COMPACT_COLUMN_MAP if c in compact_table.columns]
+        st.write("Por alumno")
+        compact_table = resumen_alumno.copy()
+        compact_table["pct_retroceso_count"] = (
+            compact_table["pct_retroceso"] / 100 * compact_table["num_transiciones"]
+        ).round().astype(int)
+        compact_table["reintentos_por_nivel_intentado"] = (
+            compact_table["num_reintentos_consecutivos"]
+            / compact_table["num_transiciones"].replace(0, pd.NA)
+        ).round(2)
+        visible_columns = [c for c in _NAVIGATION_COMPACT_COLUMN_MAP if c in compact_table.columns]
+        st.dataframe(
+            compact_table[visible_columns].rename(columns=_NAVIGATION_COMPACT_COLUMN_MAP),
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                label: st.column_config.Column(help=_NAVIGATION_COMPACT_TABLE_HELP[label])
+                for label in _NAVIGATION_COMPACT_COLUMN_MAP.values()
+                if label in _NAVIGATION_COMPACT_TABLE_HELP
+            },
+        )
+
+        frequent_routes = (
+            top_desviaciones[top_desviaciones["veces"] > 1] if top_desviaciones is not None else None
+        )
+        if frequent_routes is not None and not frequent_routes.empty:
+            st.write("Rutas repetidas más frecuentes (no consecutivas o vueltas atrás)")
             st.dataframe(
-                compact_table[visible_columns].rename(columns=_NAVIGATION_COMPACT_COLUMN_MAP),
+                frequent_routes.assign(
+                    tipo=lambda d: d["tipo"].map(_NAVIGATION_TIPO_LABELS).fillna(d["tipo"])
+                ).rename(
+                    columns={
+                        "nivel_origen": "desde",
+                        "nivel_destino": "hacia",
+                        "tipo": "tipo de transición",
+                        "veces": "veces observado",
+                    }
+                ),
                 use_container_width=True,
                 hide_index=True,
-                column_config={
-                    label: st.column_config.Column(help=_NAVIGATION_COMPACT_TABLE_HELP[label])
-                    for label in _NAVIGATION_COMPACT_COLUMN_MAP.values()
-                    if label in _NAVIGATION_COMPACT_TABLE_HELP
-                },
             )
 
-            frequent_routes = (
-                top_desviaciones[top_desviaciones["veces"] > 1] if top_desviaciones is not None else None
+        with st.expander("Detalle técnico de navegación"):
+            st.metric(_NAVIGATION_TIPO_LABELS["salto_adelante"], f"{_format_es_decimal(resumen_global['pct_salto_adelante'])} %")
+            if resumen_global.get("pct_desconocido", 0) > 0:
+                st.metric(_NAVIGATION_TIPO_LABELS["desconocido"], f"{_format_es_decimal(resumen_global['pct_desconocido'])} %")
+            if resumen_global.get("pct_salto_adelante", 0) > 0:
+                st.caption(_NON_CONSECUTIVE_TRANSITIONS_NOTE)
+            st.caption(
+                f"{resumen_global.get('total_reintentos_consecutivos', 0)} reintentos inmediatos y "
+                f"{resumen_global['total_transiciones']} transiciones hacia un nivel distinto, en total "
+                "para todo el grupo (cifras agregadas, no un número de alumnos ni de niveles)."
             )
-            if frequent_routes is not None and not frequent_routes.empty:
-                st.write("Rutas repetidas más frecuentes (no consecutivas o vueltas atrás)")
+
+            column_map = {
+                "student_id": "Alumno",
+                "num_transiciones": "Transiciones registradas",
+                "pct_progresion_normal": "Avance consecutivo (%)",
+                "pct_salto_adelante": "Avances a un nivel posterior no consecutivo (%)",
+                "pct_retroceso": "Vueltas a niveles anteriores (%)",
+                "num_reintentos_consecutivos": "Reintentos inmediatos",
+                "num_repeticiones": "Revisitas",
+                "num_niveles_omitidos": "Niveles sin intentos registrados",
+                "pct_niveles_omitidos": "Niveles sin intentos registrados (%)",
+            }
+            full_table = resumen_alumno.copy()
+            if "pct_desconocido" in full_table.columns and full_table["pct_desconocido"].any():
+                column_map["pct_desconocido"] = "Sin clasificar (%)"
+            full_visible_columns = [c for c in column_map if c in full_table.columns]
+            st.write("Por alumno (todas las columnas)")
+            st.dataframe(
+                full_table[full_visible_columns].rename(columns=column_map),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            st.write("Todas las rutas desde → hacia (desviaciones respecto al orden de referencia)")
+            if top_desviaciones is None or top_desviaciones.empty:
+                st.info("No se han observado este tipo de transiciones entre los niveles analizados.")
+            else:
                 st.dataframe(
-                    frequent_routes.assign(
+                    top_desviaciones.assign(
                         tipo=lambda d: d["tipo"].map(_NAVIGATION_TIPO_LABELS).fillna(d["tipo"])
                     ).rename(
                         columns={
@@ -1655,76 +1938,33 @@ def show_navigation_patterns_section(report) -> None:
                     hide_index=True,
                 )
 
-            with st.expander("Detalle técnico de navegación"):
-                st.metric(_NAVIGATION_TIPO_LABELS["salto_adelante"], f"{_format_es_decimal(resumen_global['pct_salto_adelante'])} %")
-                if resumen_global.get("pct_desconocido", 0) > 0:
-                    st.metric(_NAVIGATION_TIPO_LABELS["desconocido"], f"{_format_es_decimal(resumen_global['pct_desconocido'])} %")
-                if resumen_global.get("pct_salto_adelante", 0) > 0:
-                    st.caption(_NON_CONSECUTIVE_TRANSITIONS_NOTE)
-                st.caption(
-                    f"{resumen_global.get('total_reintentos_consecutivos', 0)} reintentos inmediatos y "
-                    f"{resumen_global['total_transiciones']} transiciones hacia un nivel distinto, en total "
-                    "para todo el grupo (cifras agregadas, no un número de alumnos ni de niveles)."
-                )
-
-                column_map = {
-                    "student_id": "Alumno",
-                    "num_transiciones": "Transiciones registradas",
-                    "pct_progresion_normal": "Avance consecutivo (%)",
-                    "pct_salto_adelante": "Avances a un nivel posterior no consecutivo (%)",
-                    "pct_retroceso": "Vueltas a niveles anteriores (%)",
-                    "num_reintentos_consecutivos": "Reintentos inmediatos",
-                    "num_repeticiones": "Revisitas",
-                    "num_niveles_omitidos": "Niveles sin intentos registrados",
-                    "pct_niveles_omitidos": "Niveles sin intentos registrados (%)",
-                }
-                full_table = resumen_alumno.copy()
-                if "pct_desconocido" in full_table.columns and full_table["pct_desconocido"].any():
-                    column_map["pct_desconocido"] = "Sin clasificar (%)"
-                full_visible_columns = [c for c in column_map if c in full_table.columns]
-                st.write("Por alumno (todas las columnas)")
+    st.write("Rachas más largas de intentos fallidos consecutivos")
+    if streaks is None or streaks.empty:
+        st.info("No hay suficientes intentos para calcular rachas de reintento.")
+    else:
+        streaks_column_map = {
+            "student_id": "Alumno",
+            "level_name": "Nivel",
+            "num_intentos": "Intentos realizados",
+            "racha_maxima_fallos": "Máximo de fallos consecutivos",
+            "superado": "Finalmente superado",
+        }
+        streaks_display = streaks.assign(superado=streaks["superado"].map({True: "Sí", False: "No"}))
+        top5_streaks = streaks_display.sort_values("racha_maxima_fallos", ascending=False).head(5)
+        st.dataframe(
+            top5_streaks.rename(columns=streaks_column_map),
+            use_container_width=True,
+            hide_index=True,
+        )
+        if len(streaks_display) > 5:
+            with st.expander(f"Ver las {len(streaks_display)} rachas completas"):
                 st.dataframe(
-                    full_table[full_visible_columns].rename(columns=column_map),
+                    streaks_display.sort_values("racha_maxima_fallos", ascending=False).rename(
+                        columns=streaks_column_map
+                    ),
                     use_container_width=True,
                     hide_index=True,
                 )
-
-                st.write("Todas las rutas desde → hacia (desviaciones respecto al orden de referencia)")
-                if top_desviaciones is None or top_desviaciones.empty:
-                    st.info("No se han observado este tipo de transiciones entre los niveles analizados.")
-                else:
-                    st.dataframe(
-                        top_desviaciones.assign(
-                            tipo=lambda d: d["tipo"].map(_NAVIGATION_TIPO_LABELS).fillna(d["tipo"])
-                        ).rename(
-                            columns={
-                                "nivel_origen": "desde",
-                                "nivel_destino": "hacia",
-                                "tipo": "tipo de transición",
-                                "veces": "veces observado",
-                            }
-                        ),
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-
-        st.write("Rachas más largas de intentos fallidos consecutivos")
-        if streaks is None or streaks.empty:
-            st.info("No hay suficientes intentos para calcular rachas de reintento.")
-        else:
-            st.dataframe(
-                streaks.assign(superado=streaks["superado"].map({True: "Sí", False: "No"})).rename(
-                    columns={
-                        "student_id": "Alumno",
-                        "level_name": "Nivel",
-                        "num_intentos": "Intentos realizados",
-                        "racha_maxima_fallos": "Máximo de fallos consecutivos",
-                        "superado": "Finalmente superado",
-                    }
-                ),
-                use_container_width=True,
-                hide_index=True,
-            )
 
 
 def show_individual_report(report: IndividualReport) -> None:
@@ -1757,7 +1997,7 @@ def show_individual_report(report: IndividualReport) -> None:
     col5, col6 = st.columns(2)
     col5.metric("Sesiones", metrics["sesiones_detectadas"])
     col6.metric(
-        "Soluciones con 3 estrellas",
+        "Niveles superados con 3 estrellas",
         f"{metrics['pct_3_estrellas']}%" if metrics["pct_3_estrellas"] is not None else "no disponible",
         help="Porcentaje de intentos superados con calidad registrada que obtienen las 3 estrellas.",
     )
@@ -1809,6 +2049,18 @@ def describe_ranked_chart(chart_data: pd.DataFrame, label_col: str, value_col: s
 
 
 def show_global_charts(report) -> None:
+    """Gráficos del informe global (sección 12, barrido de usabilidad).
+
+    Las cuatro gráficas originales se mantienen (ningún dato ni tabla
+    subyacente se elimina), pero solo dos describen comportamiento del
+    grupo y quedan en el cuerpo principal ("Niveles con más intentos",
+    "Porcentaje de niveles superados por alumno"). Las otras dos se mueven
+    a "Información complementaria" (cerrada por defecto): "Distribución de
+    niveles por bloque" describe la estructura del juego, no el
+    comportamiento del grupo, y "Tasa de éxito por bloque" está
+    prácticamente saturada (93,75%-100% con los datos originales), sin
+    aportar una diferenciación real entre bloques.
+    """
     st.subheader("Gráficos globales")
 
     resumen_alumno = report.resumen_alumno.copy()
@@ -1817,58 +2069,6 @@ def show_global_charts(report) -> None:
 
     col1, col2 = st.columns(2)
     with col1:
-        chart_data = (
-            resumen_alumno[["student_id", "pct_superados"]]
-            .sort_values("pct_superados", ascending=False)
-        )
-        fig, ax = plt.subplots(figsize=(6.2, 3.8))
-        ax.bar(chart_data["student_id"], chart_data["pct_superados"], color="#2f6f73")
-        ax.set_ylim(0, 100)
-        ax.set_ylabel("% superados")
-        ax.tick_params(axis="x", rotation=35)
-        ax.grid(axis="y", alpha=0.25)
-        fig.tight_layout()
-        show_chart_with_table(
-            "Porcentaje de niveles superados por alumno",
-            fig,
-            chart_data,
-            reading=describe_ranked_chart(chart_data, "student_id", "pct_superados", "% superados"),
-        )
-
-    with col2:
-        chart_data = (
-            resumen_bloque[["bloque", "niveles"]]
-            .sort_values("niveles", ascending=False)
-        )
-        fig = build_pie_figure(chart_data, labels_col="bloque", values_col="niveles")
-        show_chart_with_table(
-            "Distribución de niveles por bloque",
-            fig,
-            chart_data,
-            reading=describe_ranked_chart(chart_data, "bloque", "niveles", "niveles"),
-        )
-
-    col3, col4 = st.columns(2)
-    with col3:
-        chart_data = (
-            resumen_bloque[["bloque", "tasa_exito_pct"]]
-            .sort_values("tasa_exito_pct", ascending=False)
-        )
-        fig, ax = plt.subplots(figsize=(6.2, 3.8))
-        ax.plot(chart_data["bloque"], chart_data["tasa_exito_pct"], marker="o", color="#2f6f73")
-        ax.set_ylim(0, 105)
-        ax.set_ylabel("% exito")
-        ax.tick_params(axis="x", rotation=35)
-        ax.grid(axis="y", alpha=0.25)
-        fig.tight_layout()
-        show_chart_with_table(
-            "Tasa de exito por bloque",
-            fig,
-            chart_data,
-            reading=describe_ranked_chart(chart_data, "bloque", "tasa_exito_pct", "% exito"),
-        )
-
-    with col4:
         chart_data = (
             resumen_nivel[["level_name", "intentos_mediana"]]
             .sort_values("intentos_mediana", ascending=False)
@@ -1887,12 +2087,65 @@ def show_global_charts(report) -> None:
             reading=describe_ranked_chart(chart_data, "level_name", "intentos_mediana", "intentos (mediana)"),
         )
 
+    with col2:
+        chart_data = (
+            resumen_alumno[["student_id", "pct_superados"]]
+            .sort_values("pct_superados", ascending=False)
+        )
+        fig, ax = plt.subplots(figsize=(6.2, 3.8))
+        ax.bar(chart_data["student_id"], chart_data["pct_superados"], color="#2f6f73")
+        ax.set_ylim(0, 100)
+        ax.set_ylabel("% superados")
+        ax.tick_params(axis="x", rotation=35)
+        ax.grid(axis="y", alpha=0.25)
+        fig.tight_layout()
+        show_chart_with_table(
+            "Porcentaje de niveles superados por alumno",
+            fig,
+            chart_data,
+            reading=describe_ranked_chart(chart_data, "student_id", "pct_superados", "% superados"),
+        )
+
+    with st.expander("Información complementaria"):
+        col3, col4 = st.columns(2)
+        with col3:
+            chart_data = (
+                resumen_bloque[["bloque", "niveles"]]
+                .sort_values("niveles", ascending=False)
+            )
+            fig = build_pie_figure(chart_data, labels_col="bloque", values_col="niveles")
+            show_chart_with_table(
+                "Distribución de niveles por bloque",
+                fig,
+                chart_data,
+                reading=describe_ranked_chart(chart_data, "bloque", "niveles", "niveles"),
+            )
+
+        with col4:
+            chart_data = (
+                resumen_bloque[["bloque", "tasa_exito_pct"]]
+                .sort_values("tasa_exito_pct", ascending=False)
+            )
+            fig, ax = plt.subplots(figsize=(6.2, 3.8))
+            ax.plot(chart_data["bloque"], chart_data["tasa_exito_pct"], marker="o", color="#2f6f73")
+            ax.set_ylim(0, 105)
+            ax.set_ylabel("% exito")
+            ax.tick_params(axis="x", rotation=35)
+            ax.grid(axis="y", alpha=0.25)
+            fig.tight_layout()
+            show_chart_with_table(
+                "Tasa de exito por bloque",
+                fig,
+                chart_data,
+                reading=describe_ranked_chart(chart_data, "bloque", "tasa_exito_pct", "% exito"),
+            )
+
 
 _QUALITY_BLOCK_COLUMN_MAP = {
     "bloque": "Bloque",
     "niveles_con_estrellas": "Niveles con calidad registrada",
     "estrellas_media_bloque": "Media de estrellas",
-    "pct_3_estrellas_bloque": "Soluciones con 3 estrellas (%)",
+    "pct_3_estrellas_bloque": "Niveles con 3 estrellas (%)",
 }
 
 
@@ -1962,7 +2215,13 @@ def show_individual_charts(report: IndividualReport) -> None:
     )
     status_counts = resumen_nivel["estado"].value_counts().rename_axis("estado").reset_index(name="niveles")
 
-    col1, col2 = st.columns(2)
+    # Barrido de usabilidad (sección 13): con el alumno al 100% de niveles
+    # superados el donut solo repetía, en forma de gráfico, lo que el KPI
+    # superior ya muestra (sin aportar información nueva); se muestra solo
+    # cuando hay algún nivel no superado.
+    hay_no_superados = bool((resumen_nivel["superado"] == False).any())  # noqa: E712
+
+    col1, col2 = st.columns(2) if hay_no_superados else (st.container(), None)
     with col1:
         full_table = (
             resumen_nivel[["level_name", "num_intentos"]]
@@ -1983,47 +2242,28 @@ def show_individual_charts(report: IndividualReport) -> None:
             reading=describe_ranked_chart(full_table, "level_name", "num_intentos", "intentos"),
         )
 
-    with col2:
-        fig = build_pie_figure(status_counts, labels_col="estado", values_col="niveles")
-        show_chart_with_table(
-            "Niveles superados y no superados",
-            fig,
-            status_counts,
-            reading=describe_ranked_chart(status_counts, "estado", "niveles", "niveles"),
-        )
+    if hay_no_superados:
+        with col2:
+            fig = build_pie_figure(status_counts, labels_col="estado", values_col="niveles")
+            show_chart_with_table(
+                "Niveles superados y no superados",
+                fig,
+                status_counts,
+                reading=describe_ranked_chart(status_counts, "estado", "niveles", "niveles"),
+            )
 
+    # Barrido de usabilidad (sección 13): dos gráficas grandes para
+    # diferencias a menudo pequeñas se sustituyen por una tabla compacta
+    # (mismo dato, menos peso visual). Los valores siguen siendo los mismos
+    # ya calculados en `metrics`/`resumen_alumno`, sin recalcular nada.
     st.write("Comparación con la media de la clase")
     metrics = report.metrics
     alumno = report.resumen_alumno.iloc[0]
-    comparison = pd.DataFrame(
-        {
-            "Indicador": [
-                "% superados",
-                "% a la primera",
-                "Intentos por nivel",
-            ],
-            "Alumno": [
-                metrics["pct_superados"],
-                float(alumno["pct_superados_a_la_primera"]),
-                metrics["intentos_por_nivel"],
-            ],
-            "Media clase": [
-                metrics["media_clase_pct_superados"],
-                metrics["media_clase_pct_a_la_primera"],
-                metrics["media_clase_intentos_por_nivel"],
-            ],
-        }
+    st.dataframe(
+        _individual_vs_class_table(metrics, alumno),
+        use_container_width=True,
+        hide_index=True,
     )
-    pct_comparison = comparison[comparison["Indicador"].str.startswith("%")]
-    attempts_comparison = comparison[comparison["Indicador"] == "Intentos por nivel"]
-
-    col3, col4 = st.columns(2)
-    with col3:
-        fig = build_comparison_bar_figure(pct_comparison, "Porcentajes")
-        show_chart_with_table("Porcentajes", fig, pct_comparison)
-    with col4:
-        fig = build_comparison_bar_figure(attempts_comparison, "Intentos")
-        show_chart_with_table("Intentos", fig, attempts_comparison)
 
 
 def build_pie_figure(data: pd.DataFrame, labels_col: str, values_col: str):
@@ -2046,17 +2286,37 @@ def build_pie_figure(data: pd.DataFrame, labels_col: str, values_col: str):
     return fig
 
 
-def build_comparison_bar_figure(data: pd.DataFrame, title: str):
-    fig, ax = plt.subplots(figsize=(6.2, 3.8))
-    x = range(len(data))
-    ax.bar([value - 0.18 for value in x], data["Alumno"], width=0.36, label="Alumno", color="#2f6f73")
-    ax.bar([value + 0.18 for value in x], data["Media clase"], width=0.36, label="Media clase", color="#68707a")
-    ax.set_title(title)
-    ax.set_xticks(list(x), data["Indicador"])
-    ax.legend()
-    ax.grid(axis="y", alpha=0.25)
-    fig.tight_layout()
-    return fig
+def _individual_vs_class_table(metrics: dict, alumno: pd.Series) -> pd.DataFrame:
+    """Tabla compacta "Comparación con la media de la clase" (sección 13):
+
+    mismos tres indicadores que antes mostraban dos gráficas de barras
+    (Alumno vs Media clase), en formato de tabla para reducir el peso
+    visual de diferencias a menudo pequeñas. No recalcula ningún valor.
+    """
+    filas = [
+        ("Niveles superados", metrics["pct_superados"], metrics["media_clase_pct_superados"], "%"),
+        (
+            "Superado al primer intento",
+            float(alumno["pct_superados_a_la_primera"]),
+            metrics["media_clase_pct_a_la_primera"],
+            "%",
+        ),
+        ("Intentos por nivel", metrics["intentos_por_nivel"], metrics["media_clase_intentos_por_nivel"], ""),
+    ]
+    filas_tabla = []
+    for indicador, valor_alumno, valor_clase, unidad in filas:
+        diferencia = valor_alumno - valor_clase
+        signo = "+" if diferencia >= 0 else ""
+        unidad_diferencia = " pp" if unidad == "%" else ""
+        filas_tabla.append(
+            {
+                "Indicador": indicador,
+                "Alumno": f"{_format_es_decimal(valor_alumno)}{unidad}",
+                "Clase": f"{_format_es_decimal(valor_clase)}{unidad}",
+                "Diferencia": f"{signo}{_format_es_decimal(diferencia)}{unidad_diferencia}",
+            }
+        )
+    return pd.DataFrame(filas_tabla)
 
 
 def show_chart_with_table(title: str, fig, table: pd.DataFrame, reading: str | None = None) -> None:

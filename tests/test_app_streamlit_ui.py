@@ -39,12 +39,18 @@ from src.group_teacher_evidence import (
     MAX_LEVELS_TO_REVIEW as MAX_GROUP_LEVELS_TO_REVIEW,
 )
 from .conftest import requires_private_traces, skip_if_no_private_traces
+from src.teacher_evidence import build_teacher_evidence
 
 APP_PATH = str((__import__("pathlib").Path(__file__).resolve().parent.parent / "app.py"))
 
 # Alumno real (data/raw/traces.json) con varias evidencias/recomendaciones,
 # reutilizado en varios tests para no repetir la generación completa.
 STUDENT_WITH_EVIDENCE = "alu_h"
+
+# Alumno real con al menos un nivel no superado (95,65% de niveles
+# superados, verificado con los datos reales): usado en las pruebas de la
+# sección 13 que necesitan un caso SIN el 100%.
+STUDENT_WITH_PENDING_LEVELS = "alu_b"
 
 
 def _state(at: AppTest, key: str):
@@ -561,3 +567,149 @@ def test_new_compact_views_never_call_the_llm():
 # --- 25. La suite completa sigue pasando ----------------------------------
 # (verificado ejecutando toda la suite tras estos cambios; no es un test
 # unitario en sí, ver informe final de la fase.)
+
+
+# --- 26-30. Barrido final de usabilidad y presentación ---------------------
+
+
+def test_dataset_key_changed_detects_new_dataset_but_not_first_load():
+    """La primera carga (`previous_key=None`) no debe limpiar nada: no hay
+
+    ningún informe anterior que limpiar todavía, y tratarlo como "cambio"
+    borraría un informe recién generado en la misma ejecución."""
+    key_a = ("traces.json", 12345, 100, ("alu_a", "alu_b"))
+    key_b = ("otro.jsonl", 999, 40, ("alu_c",))
+    assert app._dataset_key_changed(None, key_a) is False
+    assert app._dataset_key_changed(key_a, key_a) is False
+    assert app._dataset_key_changed(key_a, key_b) is True
+
+
+@requires_private_traces
+def test_active_dataset_banner_shows_file_students_and_statement_counts():
+    """Sección 1: el banner "Datos activos" debe reflejar el dataset
+
+    realmente activo (archivo, alumnos detectados, statements cargados),
+    con las mismas cifras que el resto del informe global calcula para el
+    mismo archivo por defecto."""
+    at = _fresh_app()
+    text = _all_markdown_text(at) + "\n".join(i.value for i in at.info)
+    assert "Datos activos" in text
+    assert app.DATA_PATH.name in text
+
+    df_raw = xapi_report.load_xapi_jsonl(app.DATA_PATH)
+    n_events = len(df_raw)
+    n_students = xapi_report.prepare_events(df_raw)["student_id"].astype(str).nunique()
+    assert app._format_es_int(n_events) in text
+    assert app._format_es_int(n_students) in text
+
+
+@requires_private_traces
+def test_student_selector_offers_students_detected_in_active_dataset():
+    """Sección 2: el selector debe ofrecer, como opciones, exactamente los
+
+    alumnos detectados en el dataset activo (no un campo de texto libre sin
+    validar)."""
+    at = _fresh_app()
+    assert len(at.selectbox) >= 1
+    selector = at.selectbox[0]
+    assert selector.label == "Seleccionar alumno"
+
+    df_raw = xapi_report.load_xapi_jsonl(app.DATA_PATH)
+    alumnos_esperados = sorted(xapi_report.prepare_events(df_raw)["student_id"].astype(str).unique().tolist())
+    assert list(selector.options) == alumnos_esperados
+
+
+@requires_private_traces
+def test_selecting_student_from_dropdown_generates_the_right_report():
+    """El selector (control principal, sección 2) debe bastar por sí solo
+
+    para generar el informe individual correcto, sin usar el campo manual
+    de repaldo."""
+    at = _fresh_app()
+    at.selectbox[0].select(STUDENT_WITH_EVIDENCE).run()
+    _button(at, "Generar informe individual").click().run()
+    assert not at.exception
+    report = _state(at, "individual_report")
+    assert report is not None
+    assert report.metrics["student_id"] == STUDENT_WITH_EVIDENCE
+
+
+def test_no_donut_chart_when_student_has_no_pending_levels(at_individual):
+    """Sección 13: STUDENT_WITH_EVIDENCE tiene el 100% de niveles superados
+
+    (verificado con los datos reales): el donut "Niveles superados y no
+    superados" no aporta nada sobre el KPI ya mostrado y no debe
+    renderizarse."""
+    metrics = _state(at_individual, "individual_report").metrics
+    assert metrics["pct_superados"] == 100.0
+    assert "Niveles superados y no superados" not in _all_markdown_text(at_individual)
+
+
+@requires_private_traces
+def test_donut_chart_shown_when_student_has_pending_levels():
+    """Complementaria al test anterior: con niveles pendientes, el gráfico
+
+    de superados/no superados sí aporta información y debe seguir
+    mostrándose."""
+    at = _fresh_app()
+    at.selectbox[0].select(STUDENT_WITH_PENDING_LEVELS).run()
+    _button(at, "Generar informe individual").click().run()
+    assert not at.exception
+    metrics = _state(at, "individual_report").metrics
+    assert metrics["pct_superados"] < 100.0
+    assert "Niveles superados y no superados" in _all_markdown_text(at)
+
+
+@requires_private_traces
+def test_no_raw_solution_diff_fragment_in_recommendation_text():
+    """Sección 8 (bloqueante): el fragmento crudo de `src/solution_diff.py`
+
+    ("solución del intento de origen no disponible o no interpretable", en
+    minúscula y sin punto final) no debe aparecer suelto en ninguna
+    recomendación: debe llegar ya integrado como "Limitación: Solución...
+    interpretable." (ver `_as_sentence` en `src/teacher_evidence.py` y
+    `_join_text` en `src/teacher_recommendations.py`)."""
+    df_raw = xapi_report.load_xapi_jsonl(app.DATA_PATH)
+    offenders = []
+    for student_id in xapi_report.prepare_events(df_raw)["student_id"].astype(str).unique().tolist():
+        report = app.create_individual_report(
+            df_raw, student_id=student_id, model="fake", use_ai_text=False, generate_pdf=False
+        )
+        for rec in report.metrics.get("teacher_recommendations") or []:
+            texto = rec.get("teacher_facing_text") or ""
+            if "no disponible o no interpretable" in texto and "Limitación:" not in texto:
+                offenders.append((student_id, texto))
+    assert not offenders, f"fragmentos crudos sin integrar: {offenders}"
+
+
+@requires_private_traces
+def test_post_success_solution_change_is_not_shown_as_progress():
+    """Sección 5: un cambio de solución posterior al éxito sin mejora medible
+
+    (`post_success_solution_change`) debe aparecer bajo "Cambios posteriores
+    al éxito", nunca bajo "Progreso observado" (que se reserva para
+    `post_success_retry_improvement`, la única mejora medible real)."""
+    df_raw = xapi_report.load_xapi_jsonl(app.DATA_PATH)
+    df = xapi_report.prepare_events(df_raw)
+    teacher_evidence_df = build_teacher_evidence(df)
+    solution_change_rows = teacher_evidence_df[
+        teacher_evidence_df["evidence_type"] == "post_success_solution_change"
+    ]
+    assert not solution_change_rows.empty, "el dataset real ya no tiene ningún post_success_solution_change"
+    student_id = str(solution_change_rows.iloc[0]["student_id"])
+
+    report = app.create_individual_report(
+        df_raw, student_id=student_id, model="fake", use_ai_text=False, generate_pdf=False
+    )
+    change_rows_shown = [
+        r for r in report.metrics.get("progreso_observado") or []
+        if r.get("evidence_type") == "post_success_solution_change"
+    ]
+    assert change_rows_shown, f"{student_id} debería tener un post_success_solution_change en progreso_observado"
+    assert "## Cambios posteriores al éxito" in report.markdown
+    progreso_section = report.markdown.split("## Progreso observado", 1)[1].split("##", 1)[0]
+    cambios_section = report.markdown.split("## Cambios posteriores al éxito", 1)[1]
+    for row in change_rows_shown:
+        texto = row.get("teacher_facing_text") or ""
+        assert texto not in progreso_section
+        assert texto in cambios_section
