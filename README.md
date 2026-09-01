@@ -6,7 +6,7 @@ Repositorio asociado al Trabajo de Fin de Máster:
 
 Máster Universitario en Inteligencia Artificial  
 Universidad Complutense de Madrid  
-Curso 2025–2026
+Curso 2025 – 2026
 
 ## Descripción
 
